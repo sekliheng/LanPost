@@ -177,3 +177,8 @@ The plan is in `docs/PLAN-REALTIME.md`.
 130. **Linux gets an AppImage for x64**, with runtime 1.0.3 of electron-builder. It needs no FUSE 2 library, which new systems no longer have. The builder calls it a beta, but its default always turns off Chromium's sandbox. With 1.0.3, that only happens where the system blocks user namespaces, such as Ubuntu 24.04. The user guide says so.
 131. **Without a keyring, Linux counts as having no encryption.** Chromium would use a fixed key that is the same everywhere, so secrets are refused instead.
 132. **The screen tests do not run on Linux.** CI runs the unit and integration tests there, and starts the AppImage and lets it connect.
+
+## Updates
+
+133. **The app looks for updates only when someone clicks Check for updates.** It asks GitHub for the newest release of `REPOSITORY`, with the user's proxy and certificates, and sends only its name and version. It never checks by itself.
+134. **It opens the download page instead of installing the update.** Installing by itself needs signed builds on macOS, and a downloaded program would have to be verified.

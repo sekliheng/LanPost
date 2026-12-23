@@ -27,6 +27,7 @@ import { installMenu } from './menu.ts';
 import { profileFolder, readProfile } from './profile.ts';
 import { lockDownWebContents, registerUiScheme, serveUi } from './security.ts';
 import { createServices } from './services/index.ts';
+import { checkForUpdates } from './updates.ts';
 import { createWindow } from './window.ts';
 
 /** Checks that a packaged build opens its database and shows its UI, then exits. Used by CI. */
@@ -136,7 +137,16 @@ function run(profile: string, isInBackground: boolean): void {
 
   lockDownWebContents();
   serveUi(join(import.meta.dirname, '../renderer'));
-  registerIpc({ services, http, runner, connections, oauth, bodies, profile, lan, openBrowser });
+  // Tests never ask GitHub.
+  const address = isInBackground
+    ? (process.env['LANPOST_TEST_RELEASE'] ?? `http://${loopback}:1/`)
+    : undefined;
+  const current = app.getVersion();
+  registerIpc({
+    ...{ services, http, runner, connections, oauth, bodies, profile, lan, openBrowser },
+    findUpdate: () =>
+      checkForUpdates({ network, bodies, current, ...(address !== undefined && { address }) }),
+  });
   void lan.start();
   installMenu((command) => sendToWindows({ type: 'command', command }));
 

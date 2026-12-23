@@ -118,6 +118,11 @@ export const appInfoSchema = z.object({
 });
 export type AppInfo = z.infer<typeof appInfoSchema>;
 
+/** A released version, such as 1.2.3. */
+export const versionSchema = z.string().regex(/^\d{1,6}\.\d{1,6}\.\d{1,6}$/);
+export const updateCheckSchema = z.object({ version: versionSchema, isNewer: z.boolean() });
+export type UpdateCheck = z.infer<typeof updateCheckSchema>;
+
 /** Which secret in settings a password belongs to. */
 export const settingsSecretSchema = z.union([
   z.strictObject({ kind: z.literal('proxy') }),
@@ -128,6 +133,8 @@ export type SettingsSecret = z.infer<typeof settingsSecretSchema>;
 /** Every call the renderer can make. Main validates both directions against this. */
 export const ipcContract = {
   'app:info': { input: nothing, output: appInfoSchema },
+  'updates:check': { input: nothing, output: updateCheckSchema },
+  'updates:open': { input: z.strictObject({ version: versionSchema }), output: nothing },
   'library:get': { input: nothing, output: librarySchema },
 
   'workspaces:create': {

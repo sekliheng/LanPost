@@ -9,6 +9,8 @@ const invoke = (method: IpcMethod, input?: unknown) => ipcRenderer.invoke(method
 
 const api: PreloadApi = {
   appInfo: () => invoke('app:info'),
+  checkForUpdates: () => invoke('updates:check'),
+  openRelease: (input) => invoke('updates:open', input),
   getLibrary: () => invoke('library:get'),
   createWorkspace: (input) => invoke('workspaces:create', input),
   renameWorkspace: (input) => invoke('workspaces:rename', input),

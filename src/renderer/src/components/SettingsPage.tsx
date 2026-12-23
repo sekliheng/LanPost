@@ -1,13 +1,14 @@
 import { Monitor, Moon, Plus, Sun } from 'lucide-react';
 import { RadioGroup } from 'radix-ui';
 import { useState, type ReactNode } from 'react';
-import type { SettingsSecret } from '../../../shared/ipc.ts';
+import type { SettingsSecret, UpdateCheck } from '../../../shared/ipc.ts';
 import {
   MESSAGE_LIMITS,
   themeSchema,
   type ClientCertificate,
   type ProxySettings,
 } from '../../../shared/settings.ts';
+import { APP_NAME } from '../../../shared/app.ts';
 import { attempt, updateSettings } from '../lib/actions.ts';
 import { api, unwrap } from '../lib/api.ts';
 import { useReady } from '../stores/data.ts';
@@ -59,7 +60,51 @@ export function SettingsPage() {
           <dt className="text-muted">Data folder</dt>
           <dd className="break-all select-text">{info.dataFolder}</dd>
         </dl>
+        <Updates />
       </Section>
+    </div>
+  );
+}
+
+function Updates() {
+  const current = useReady((s) => s.info.version);
+  const [found, setFound] = useState<UpdateCheck | 'checking'>();
+  const check = () =>
+    attempt(async () => {
+      setFound('checking');
+      try {
+        setFound(await unwrap(api.checkForUpdates()));
+      } catch (error) {
+        setFound(undefined);
+        throw error;
+      }
+    });
+  const isChecking = found === 'checking';
+  const update = !isChecking && found?.isNewer ? found : undefined;
+  return (
+    <div className="mt-3">
+      <div className="flex flex-wrap items-center gap-3">
+        <Button disabled={isChecking} onClick={check}>
+          Check for updates
+        </Button>
+        <p role="status" className="select-text">
+          {isChecking && 'Checking…'}
+          {update && `Version ${update.version} is available. You have ${current}.`}
+          {found && !isChecking && !update && `${APP_NAME} is up to date.`}
+        </p>
+        {update && (
+          <Button
+            onClick={() =>
+              attempt(async () => void (await unwrap(api.openRelease({ version: update.version }))))
+            }
+          >
+            Open the download page
+          </Button>
+        )}
+      </div>
+      <p className="mt-1 text-xs text-muted">
+        Asks GitHub for the newest version. {APP_NAME} never does this by itself.
+      </p>
     </div>
   );
 }

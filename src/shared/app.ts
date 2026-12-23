@@ -19,3 +19,6 @@ export const UI_ORIGIN = `${UI_SCHEME}://app`;
 
 /** Marks a project backup file. Older files must stay readable, so it never changes. */
 export const BACKUP_FORMAT = 'lanpost-project-backup';
+
+/** Where releases are published. Only contacted when someone checks for updates. */
+export const REPOSITORY = 'sekliheng/LanPost';

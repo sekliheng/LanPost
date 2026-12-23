@@ -1,6 +1,6 @@
 # LanPost user guide
 
-Everything you make stays on your computer. LanPost goes online only when you send a request or sign in with OAuth, and to people on your local network if you turn sharing on. On Windows and Linux, use Ctrl where this guide says Cmd.
+Everything you make stays on your computer. LanPost goes online only when you send a request, sign in with OAuth or check for updates, and to people on your local network if you turn sharing on. On Windows and Linux, use Ctrl where this guide says Cmd.
 
 [Install](#install) · [First request](#first-request) · [Variables](#variables) · [Sign-in and cookies](#sign-in-and-cookies) · [Import and export](#import-and-export) · [Scripts and runs](#scripts-and-runs) · [Share](#share-on-your-local-network) · [Problems](#problems) · [Keyboard](#keyboard) · [Your data](#your-data)
 
@@ -44,6 +44,10 @@ chmod +x LanPost-*.AppImage
 - **Secrets** need GNOME Keyring or KWallet. Without one, LanPost refuses to save passwords and secret variables, and sharing cannot be turned on. If you have GNOME Keyring but another desktop, start the app with `--password-store=gnome-libsecret`.
 - **Sandbox:** Chromium's extra sandbox needs a Linux feature that some systems block, among them Ubuntu 24.04 and later. The app then starts without that layer. Only allow it if you trust the servers you send requests to, or give the file an AppArmor profile that allows `userns`.
 - **Firewall:** if one is on, allow the TCP port shown under **Network**, and UDP port 5353 for finding devices.
+
+### Updates
+
+Choose **Check for updates** in **Settings**, under **About**. LanPost asks GitHub for the newest version and can open its download page. Install it over the old one; your data stays. LanPost never checks by itself.
 
 ## First request
 

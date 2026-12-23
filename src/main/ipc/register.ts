@@ -5,6 +5,7 @@ import {
   ipcContract,
   type AppEvent,
   type IpcMethod,
+  type UpdateCheck,
 } from '../../shared/ipc.ts';
 import type { BodyStore } from '../http/bodyStore.ts';
 import type { LanService } from '../lan/service.ts';
@@ -17,6 +18,7 @@ import { generateCode } from '../http/code.ts';
 import { AppError } from '../services/errors.ts';
 import { AUTH_FIELD } from '../services/localValues.ts';
 import type { Services } from '../services/index.ts';
+import { releasePage } from '../updates.ts';
 import { TransferFiles } from '../transfer/files.ts';
 import { dispatch, type Handlers } from './dispatch.ts';
 import {
@@ -38,11 +40,13 @@ interface Dependencies {
   profile: string;
   lan: LanService;
   openBrowser: (url: string) => Promise<void>;
+  findUpdate: () => Promise<UpdateCheck>;
 }
 
 export function registerIpc(dependencies: Dependencies): void {
   const { services, http, runner, connections, oauth, bodies, profile, lan, openBrowser } =
     dependencies;
+  const { findUpdate } = dependencies;
   const { workspaces, library, variables, cookies, tabs, history, settings } = services;
   const { localValues, localActor: me, sharedProjects } = services;
   const files = new TransferFiles(services);
@@ -53,6 +57,11 @@ export function registerIpc(dependencies: Dependencies): void {
       profile,
       dataFolder: app.getPath('userData'),
     }),
+    'updates:check': () => findUpdate(),
+    'updates:open': async ({ version }) => {
+      await openBrowser(releasePage(version));
+      return undefined;
+    },
     'library:get': () => library.getAll(),
 
     'workspaces:create': ({ name }) => workspaces.create(name, me),

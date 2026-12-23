@@ -8,6 +8,10 @@ type Call<M extends IpcMethod> =
 /** Everything the renderer can reach outside its sandbox. */
 export interface PreloadApi {
   appInfo: Call<'app:info'>;
+  /** Asks GitHub for the newest release. */
+  checkForUpdates: Call<'updates:check'>;
+  /** Opens the page of a release in the browser. */
+  openRelease: Call<'updates:open'>;
   getLibrary: Call<'library:get'>;
   createWorkspace: Call<'workspaces:create'>;
   renameWorkspace: Call<'workspaces:rename'>;

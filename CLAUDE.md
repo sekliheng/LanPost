@@ -84,7 +84,7 @@ docs/
 - Never lose an edit silently: every rejected or conflicting edit reaches the user.
 
 **Network and untrusted content**
-- The app makes no internet connection except requests the user sends. No CDN, remote fonts or update checks.
+- The app makes no internet connection except requests the user sends, and the update check when the user clicks it. No CDN, remote fonts or automatic update checks.
 - HTML previews and Markdown must not load remote content, images included.
 - User scripts run only in QuickJS, in a worker, with time and memory limits. Never `eval`, `new Function` or Node's `vm`.
 
