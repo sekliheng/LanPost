@@ -15,6 +15,7 @@ import { describe, expect, it } from 'vitest';
 import { BodyStore } from '../../src/main/http/bodyStore.ts';
 import { sendRequest } from '../../src/main/http/engine.ts';
 import { createNetwork } from '../../src/main/http/network.ts';
+import { OAuthService } from '../../src/main/http/oauth.ts';
 import { HttpService } from '../../src/main/http/service.ts';
 import { createServices } from '../../src/main/services/index.ts';
 import { headerValue } from '../../src/shared/headers.ts';
@@ -507,7 +508,9 @@ describe('a proxy', () => {
 describe('the HTTP service', () => {
   it('writes history, keeps one response per tab and cancels by ID', async () => {
     const { services, network, bodies } = setUp();
-    const service = new HttpService(services, network, bodies);
+    const openBrowser = () => Promise.resolve();
+    const oauth = new OAuthService({ services, network, bodies, openBrowser });
+    const service = new HttpService(services, network, bodies, oauth);
     const workspaceId = services.workspaces.list()[0]?.id ?? '';
     const [tabId, sendId] = [crypto.randomUUID(), crypto.randomUUID()];
     const url = await startHttp((request, response) => {
@@ -519,6 +522,7 @@ describe('the HTTP service', () => {
         tabId,
         workspaceId,
         requestId: null,
+        projectId: null,
         request: { ...emptyRequest(), url: url + path },
       });
 

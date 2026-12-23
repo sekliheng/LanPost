@@ -9,11 +9,16 @@ export interface Encryptor {
 }
 
 const FILE_FIELD = 'path';
+/** Marks secrets typed in auth fields, which are found through the ID in the record. */
+export const AUTH_FIELD = 'auth';
+
+type Kind = 'secret' | 'variable' | 'file_path';
 
 /** Values that belong to this computer only: file locations and secrets. Never synced. */
 export class LocalValues {
   readonly #db: Db;
   readonly #encryptor: Encryptor;
+  #writing: Promise<unknown> = Promise.resolve();
 
   constructor(db: Db, encryptor: Encryptor) {
     this.#db = db;
@@ -29,7 +34,22 @@ export class LocalValues {
   }
 
   /** Encrypts and saves. Fails rather than storing plain text. */
-  async setSecret(recordId: string, field: string, value: string): Promise<void> {
+  setSecret(recordId: string, field: string, value: string): Promise<void> {
+    return this.#inOrder(() => this.#encrypt(recordId, field, value));
+  }
+
+  /** Encrypting takes a moment. This waits its turn, so the last change wins. */
+  remove(recordId: string, field: string): Promise<void> {
+    return this.#inOrder(() => Promise.resolve(this.delete(recordId, field)));
+  }
+
+  #inOrder(work: () => Promise<void>): Promise<void> {
+    const next = this.#writing.then(work);
+    this.#writing = next.catch(() => undefined);
+    return next;
+  }
+
+  async #encrypt(recordId: string, field: string, value: string): Promise<void> {
     if (!(await this.#encryptor.isAvailable())) {
       throw new AppError(
         'not_allowed',
@@ -39,9 +59,63 @@ export class LocalValues {
     this.#write(recordId, field, 'secret', null, await this.#encryptor.encrypt(value));
   }
 
+  /** Waits for changes that are still being saved. */
   async getSecret(recordId: string, field: string): Promise<string | undefined> {
+    await this.#writing;
     const encrypted = this.#read(recordId, field)?.encrypted;
     return encrypted ? this.#encryptor.decrypt(encrypted) : undefined;
+  }
+
+  setPlain(recordId: string, field: string, value: string): void {
+    this.#write(recordId, field, 'variable', value, null);
+  }
+
+  getPlain(recordId: string, field: string): string | undefined {
+    const found = this.#read(recordId, field);
+    return found?.kind === 'variable' ? (found.plain ?? undefined) : undefined;
+  }
+
+  kindOf(recordId: string, field: string): Kind | undefined {
+    return this.#read(recordId, field)?.kind;
+  }
+
+  /** Gives a copied record the same values as the original. */
+  copy(fromId: string, toId: string): void {
+    this.#db
+      .prepare(
+        `INSERT INTO local_values (record_id, field, kind, plain, encrypted, updated_at)
+         SELECT ?, field, kind, plain, encrypted, ? FROM local_values WHERE record_id = ?`,
+      )
+      .run(toId, Date.now(), fromId);
+  }
+
+  /** Removes secrets from auth fields that no request, draft or history entry uses any more. */
+  removeUnusedSecrets(): void {
+    const used = new Set<string>();
+    const places = [
+      ['projects', 'auth'],
+      ['folders', 'auth'],
+      ['requests', 'auth'],
+      ['examples', 'request'],
+      ['history', 'request'],
+      ['tabs', 'draft'],
+    ];
+    for (const [table, column] of places) {
+      const rows = this.#db
+        .prepare(`SELECT ${column} FROM ${table} WHERE ${column} LIKE '%"secretId":"%'`)
+        .pluck()
+        .iterate() as IterableIterator<string>;
+      for (const text of rows) {
+        for (const [, id] of text.matchAll(/"secretId":"([^"]+)"/g)) if (id) used.add(id);
+      }
+    }
+    const saved = this.#db
+      .prepare('SELECT record_id FROM local_values WHERE field = ?')
+      .pluck()
+      .all(AUTH_FIELD) as string[];
+    this.#db.transaction(() => {
+      for (const id of saved) if (!used.has(id)) this.delete(id, AUTH_FIELD);
+    })();
   }
 
   delete(recordId: string, field: string): void {
@@ -52,14 +126,15 @@ export class LocalValues {
 
   #read(recordId: string, field: string) {
     return this.#db
-      .prepare('SELECT plain, encrypted FROM local_values WHERE record_id = ? AND field = ?')
-      .get(recordId, field) as { plain: string | null; encrypted: Buffer | null } | undefined;
+      .prepare('SELECT kind, plain, encrypted FROM local_values WHERE record_id = ? AND field = ?')
+      .get(recordId, field) as
+      { kind: Kind; plain: string | null; encrypted: Buffer | null } | undefined;
   }
 
   #write(
     recordId: string,
     field: string,
-    kind: 'secret' | 'file_path',
+    kind: Kind,
     plain: string | null,
     encrypted: Buffer | null,
   ): void {

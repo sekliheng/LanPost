@@ -1,6 +1,6 @@
 # LanPost plan
 
-Status: **phases 1 and 2 done, except that CI has not run yet.** Waiting for approval to start phase 3.
+Status: **phases 1 to 3 done, except that CI has not run yet.** Waiting for approval to start phase 4.
 
 Each phase ends with the [phase gate](#phase-gate) and your OK.
 
@@ -83,7 +83,7 @@ No library in your list needs replacing. Planned additions, each checked again w
 | --- | --- |
 | Electron 46 removes the sync `safeStorage` API | Use the async API from the start |
 | better-sqlite3 loads in Electron without a rebuild on Mac, but is untested on Windows | The packaged launch test in Windows CI |
-| Unsigned Mac builds may ask again for keychain or local network permission after each update, because macOS tracks apps by signature | Test in phases 3 and 4; document it; signing fixes it |
+| Unsigned Mac builds may ask again for keychain or local network permission after each update, because macOS tracks apps by signature | Test in phase 4, by hand: automated tests never use the real keychain; document it; signing fixes it |
 | Bonjour is blocked on many office networks | Invite code and manual IP are built in the same phase as discovery |
 | GitHub's last Intel Mac runner is reported to end around August 2027 | Build both Mac versions on Apple Silicon; use the Intel runner only for a launch test |
 | Monaco needs inline styles, which weakens a strict CSP | Allow inline styles only; scripts stay strict |
@@ -129,14 +129,14 @@ No library in your list needs replacing. Planned additions, each checked again w
 
 ### Phase 3: Variables and auth
 
-- [ ] Environments, project and global variables; environment picker
-- [ ] Resolver with the full priority order, nested variables, loop detection and dynamic values
-- [ ] Highlighting, value on hover, undefined variables flagged
-- [ ] Secret variables: masked and encrypted
-- [ ] Auth: none, inherit, Basic, Bearer, API key
-- [ ] OAuth 2.0: client credentials, and authorization code with PKCE through the system browser
-- [ ] Cookie jar with a view to edit and delete cookies
-- [ ] Secrets hidden in the console and history
+- [x] Environments, project and global variables; environment picker
+- [x] Resolver with the full priority order, nested variables, loop detection and dynamic values
+- [x] Highlighting, value on hover, undefined variables flagged
+- [x] Secret variables: masked and encrypted
+- [x] Auth: none, inherit, Basic, Bearer, API key
+- [x] OAuth 2.0: client credentials, and authorization code with PKCE through the system browser
+- [x] Cookie jar with a view to edit and delete cookies
+- [x] Secrets hidden in the console and history
 
 **Tests:** priority order, loops, undefined values, auth inheritance, OAuth against a local server, no plain-text secret in the database file.
 **Try it:** switch environments and see the same request reach a different address.

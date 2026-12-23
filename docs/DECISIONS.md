@@ -44,3 +44,19 @@ Newest last. Each entry says what was chosen and why.
 32. **All Monaco features are loaded at start.** Its JSON support loads them later anyway, and features added after the first editor fail.
 33. **Test windows open without taking the focus.** Otherwise anything typed on the computer during a test run ends up in the test.
 34. **The tree also works by keyboard:** F2 renames, Shift+F10 opens the menu, Alt+Up and Alt+Down change the order. Moving into another folder needs the mouse for now.
+
+## Phase 3
+
+35. **Auth fields store either variable references or an ID, never typed text.** The schema rejects anything else. The typed secret is encrypted in `local_values` under that ID.
+36. **Editing a saved password creates a new ID**, so the saved request keeps its old password until the edit is saved. IDs that nothing uses are removed when the app starts.
+37. **An undefined variable stops the send**, except in the body, where `{{…}}` may be meant for the server and is sent as it is. The editor still marks it.
+38. **Making a variable secret takes its value out of the record; making it public again keeps the value on this computer.** Only the user can put it back in the shared value. Backups made before a migration can still hold the old plain value.
+39. **`secure_delete` is on**, so SQLite overwrites removed values instead of leaving them in the file.
+40. **Secrets are masked in main**, before the console and history see them, also in their encoded forms. Response bodies are not masked: they show what the server sent.
+41. **A header typed by the user wins over the auth settings**, and a typed Cookie header replaces saved cookies.
+42. **Auth headers and cookies are not sent on when a redirect leads to another server.** The other server only gets its own cookies.
+43. **Cookies belong to a workspace** and follow browser rules (`tough-cookie`). Session cookies stay until deleted, because the app has no browser session to end.
+44. **OAuth tokens are kept per server, client and scope**, so requests with the same settings share one and each environment can have its own. They are not in the record.
+45. **OAuth sign-in returns to a fixed address on this computer** (`http://127.0.0.1:53210/callback` by default), because most servers want it registered. The app listens there only during the sign-in and checks `state`.
+46. **An unsaved request uses the project in view**, or the only project. The environment menu can change this.
+47. **Variables, and the auth of projects and folders, save as you type.** Requests still save on request.

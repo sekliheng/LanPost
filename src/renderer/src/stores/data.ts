@@ -1,11 +1,14 @@
 import { create } from 'zustand';
 import type { AppInfo } from '../../../shared/ipc.ts';
 import type {
+  Environment,
   Example,
   Folder,
+  LocalVariable,
   Project,
   RecordChange,
   RequestRecord,
+  Variable,
   Workspace,
 } from '../../../shared/records.ts';
 import type { Settings } from '../../../shared/settings.ts';
@@ -17,11 +20,15 @@ export interface Records {
   folders: ReadonlyMap<string, Folder>;
   requests: ReadonlyMap<string, RequestRecord>;
   examples: ReadonlyMap<string, Example>;
+  environments: ReadonlyMap<string, Environment>;
+  variables: ReadonlyMap<string, Variable>;
 }
 
 interface Ready extends Records {
   info: AppInfo;
   settings: Settings;
+  /** Values that only this computer has, by variable ID. */
+  localVariables: ReadonlyMap<string, LocalVariable>;
 }
 
 /** A copy of main's data. Only events from main change it after loading. */
@@ -65,6 +72,8 @@ const mapOf = {
   folder: 'folders',
   request: 'requests',
   example: 'examples',
+  environment: 'environments',
+  variable: 'variables',
 } as const;
 
 /** Applies changes from one transaction. An event older than what is shown is ignored. */
@@ -87,11 +96,22 @@ const patch = (change: (ready: Ready) => Partial<Ready>) =>
 const byId = <T extends { id: string }>(records: readonly T[]): ReadonlyMap<string, T> =>
   new Map(records.map((record) => [record.id, record]));
 
+const byVariable = (list: readonly LocalVariable[]): ReadonlyMap<string, LocalVariable> =>
+  new Map(list.map((local) => [local.variableId, local]));
+
 /** Loads everything, then follows events. Changes that arrive while loading are replayed. */
 export async function loadData(): Promise<void> {
   const early: RecordChange[] = [];
+  const earlyLocal: LocalVariable[] = [];
   const stop = api.onEvent((event) => {
     if (event.type === 'settings') patch(() => ({ settings: event.settings }));
+    if (event.type === 'localVariable') {
+      const { variable } = event;
+      if (!useData.getState().ready) earlyLocal.push(variable);
+      patch(({ localVariables }) => ({
+        localVariables: byVariable([...localVariables.values(), variable]),
+      }));
+    }
     if (event.type !== 'records') return;
     if (useData.getState().ready) patch((ready) => applyChanges(ready, event.changes));
     else early.push(...event.changes);
@@ -108,8 +128,13 @@ export async function loadData(): Promise<void> {
       folders: byId(library.folders),
       requests: byId(library.requests),
       examples: byId(library.examples),
+      environments: byId(library.environments),
+      variables: byId(library.variables),
     };
-    useData.setState({ ready: { info, settings, ...records, ...applyChanges(records, early) } });
+    const localVariables = byVariable([...library.localVariables, ...earlyLocal]);
+    useData.setState({
+      ready: { info, settings, localVariables, ...records, ...applyChanges(records, early) },
+    });
   } catch (error) {
     stop();
     throw error;

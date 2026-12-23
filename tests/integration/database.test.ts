@@ -15,7 +15,12 @@ import {
 import { migrations } from '../../src/main/db/migrations.ts';
 import { temporaryDatabase, temporaryFolder } from './helpers.ts';
 
-const addColumn = { version: 2, name: 'more', sql: 'ALTER TABLE device ADD COLUMN extra TEXT' };
+const current = migrations.length;
+const addColumn = {
+  version: current + 1,
+  name: 'more',
+  sql: 'ALTER TABLE device ADD COLUMN extra TEXT',
+};
 
 describe('migrations', () => {
   it('are numbered 1, 2, 3 and so on', () => {
@@ -45,7 +50,7 @@ describe('migrations', () => {
     openDatabase(folder, [...migrations, addColumn]).close();
     const [backup] = listBackups(folder);
     const copy = new Database(backup, { readonly: true });
-    expect(copy.pragma('user_version', { simple: true })).toBe(1);
+    expect(copy.pragma('user_version', { simple: true })).toBe(current);
     copy.close();
   });
 
@@ -56,7 +61,7 @@ describe('migrations', () => {
     expect(() => openDatabase(folder, [...migrations, broken])).toThrow(/nonsense/);
 
     const db = temporaryDatabase(folder);
-    expect(db.pragma('user_version', { simple: true })).toBe(1);
+    expect(db.pragma('user_version', { simple: true })).toBe(current);
     expect(JSON.stringify(db.pragma('table_info(device)'))).not.toContain('extra');
   });
 

@@ -1,15 +1,21 @@
 import { z } from 'zod';
+import { authSchema, oauth2Schema, oauthStatusSchema } from './auth.ts';
+import { cookieKeySchema, cookieSchema } from './cookies.ts';
 import { sendResultSchema } from './http.ts';
 import { historyDetailSchema, historyEntrySchema } from './history.ts';
 import {
+  environmentSchema,
   exampleSchema,
   folderSchema,
   librarySchema,
+  localVariableSchema,
   projectSchema,
   recordChangeSchema,
   recordNameSchema,
   recordRefSchema,
   requestSchema,
+  variableKeySchema,
+  variableSchema,
   workspaceSchema,
 } from './records.ts';
 import { fileRefSchema, requestContentSchema } from './requests.ts';
@@ -21,6 +27,8 @@ const noAnswer = z.void();
 const byId = z.strictObject({ id: z.uuid() });
 const byWorkspace = z.strictObject({ workspaceId: z.uuid() });
 const place = { projectId: z.uuid(), folderId: z.uuid().nullable() };
+
+const oauthInput = { auth: oauth2Schema, projectId: z.uuid().nullable() };
 
 export const appInfoSchema = z.object({
   version: z.string(),
@@ -73,6 +81,60 @@ export const ipcContract = {
     input: z.strictObject({ id: z.uuid(), changes: requestContentSchema.partial().strict() }),
     output: requestSchema,
   },
+  /** Projects and folders can set the auth of what is inside them. */
+  'auth:update': {
+    input: z.strictObject({
+      item: z.strictObject({ type: z.enum(['project', 'folder']), id: z.uuid() }),
+      auth: authSchema,
+    }),
+    output: noAnswer,
+  },
+  /** Encrypts what was typed in a password field, under an ID the caller made. */
+  'secrets:set': {
+    input: z.strictObject({ secretId: z.uuid(), value: z.string().max(100_000) }),
+    output: noAnswer,
+  },
+  /** Null if this computer does not have it. */
+  'secrets:get': {
+    input: z.strictObject({ secretId: z.uuid() }),
+    output: z.string().nullable(),
+  },
+
+  'environments:create': {
+    input: z.strictObject({ projectId: z.uuid(), name: recordNameSchema }),
+    output: environmentSchema,
+  },
+  'variables:create': {
+    input: z.strictObject({
+      projectId: z.uuid().nullable(),
+      environmentId: z.uuid().nullable(),
+      key: variableKeySchema,
+      value: variableSchema.shape.value,
+      /** Then the value is only kept on this computer, encrypted. */
+      isSecret: z.boolean(),
+    }),
+    output: variableSchema,
+  },
+  'variables:update': {
+    input: z.strictObject({
+      id: z.uuid(),
+      changes: variableSchema.pick({ key: true, value: true, enabled: true }).partial().strict(),
+    }),
+    output: variableSchema,
+  },
+  /** Moves the value into or out of encrypted storage. */
+  'variables:setSecret': {
+    input: z.strictObject({ id: z.uuid(), isSecret: z.boolean() }),
+    output: noAnswer,
+  },
+  /** Null removes this computer's own value. */
+  'variables:setLocal': {
+    input: z.strictObject({ id: z.uuid(), value: variableSchema.shape.value.nullable() }),
+    output: noAnswer,
+  },
+  /** For showing or editing a secret on this computer. */
+  'variables:reveal': { input: byId, output: z.string().nullable() },
+
   'examples:create': {
     input: z.strictObject({
       requestId: z.uuid(),
@@ -114,11 +176,37 @@ export const ipcContract = {
       tabId: z.uuid(),
       workspaceId: z.uuid(),
       requestId: z.uuid().nullable(),
+      /** For a request that is not saved yet. */
+      projectId: z.uuid().nullable(),
       request: requestContentSchema,
     }),
     output: sendResultSchema,
   },
   'http:cancel': { input: z.strictObject({ sendId: z.uuid() }), output: noAnswer },
+  'oauth:getToken': {
+    input: z.strictObject({ flowId: z.uuid(), verifyTls: z.boolean(), ...oauthInput }),
+    output: oauthStatusSchema,
+  },
+  'oauth:cancel': { input: z.strictObject({ flowId: z.uuid() }), output: noAnswer },
+  'oauth:status': { input: z.strictObject(oauthInput), output: oauthStatusSchema },
+  'oauth:forget': { input: z.strictObject(oauthInput), output: noAnswer },
+
+  'cookies:list': { input: byWorkspace, output: z.array(cookieSchema) },
+  'cookies:save': {
+    input: z.strictObject({
+      workspaceId: z.uuid(),
+      cookie: cookieSchema,
+      /** The cookie this one replaces, if its name or place changed. */
+      previous: cookieKeySchema.nullable(),
+    }),
+    output: noAnswer,
+  },
+  'cookies:delete': {
+    input: z.strictObject({ workspaceId: z.uuid(), cookie: cookieKeySchema }),
+    output: noAnswer,
+  },
+  'cookies:clear': { input: byWorkspace, output: noAnswer },
+
   /** Forgets the response shown in a tab. */
   'responses:release': { input: z.strictObject({ tabId: z.uuid() }), output: noAnswer },
   /** Asks where to save. Returns the file name, or null if the user cancelled. */
@@ -172,6 +260,7 @@ export const commandSchema = z.enum([
   'send',
   'palette',
   'open-settings',
+  'open-cookies',
   'toggle-console',
   'toggle-layout',
 ]);
@@ -183,6 +272,8 @@ export const appEventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('records'), changes: z.array(recordChangeSchema) }),
   z.object({ type: z.literal('settings'), settings: settingsSchema }),
   z.object({ type: z.literal('history'), workspaceId: z.uuid() }),
+  z.object({ type: z.literal('localVariable'), variable: localVariableSchema }),
+  z.object({ type: z.literal('cookies'), workspaceId: z.uuid() }),
   z.object({ type: z.literal('command'), command: commandSchema }),
 ]);
 export type AppEvent = z.infer<typeof appEventSchema>;

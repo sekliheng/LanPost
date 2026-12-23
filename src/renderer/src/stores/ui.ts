@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import type { Cookie } from '../../../shared/cookies.ts';
 
 export interface Notice {
   id: number;
@@ -19,9 +20,11 @@ export type OpenDialog =
   | { kind: 'confirm'; title: string; message: string; confirm: string; run: () => void }
   | { kind: 'save-request'; tabId: string; then?: () => void }
   | { kind: 'close-tab'; tabId: string }
+  /** `cookie` is null for a new one. */
+  | { kind: 'cookie'; workspaceId: string; cookie: Cookie | null }
   | { kind: 'palette' };
 
-export type SidebarView = 'projects' | 'history';
+export type SidebarView = 'projects' | 'environments' | 'history';
 
 interface UiState {
   notice: Notice | undefined;

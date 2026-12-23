@@ -3,6 +3,7 @@ import {
   folderSchema,
   projectSchema,
   requestSchema,
+  type Environment,
   type Example,
   type Folder,
   type HeaderList,
@@ -11,11 +12,15 @@ import {
   type RecordMeta,
   type RecordRef,
   type RequestRecord,
+  type Variable,
 } from '../../shared/records.ts';
+import { effectiveAuth, emptyAuth, type Auth } from '../../shared/auth.ts';
 import type { RequestContent } from '../../shared/requests.ts';
 import type { Db } from '../db/database.ts';
 import { AppError } from './errors.ts';
+import type { LocalValues } from './localValues.ts';
 import type { Actor, RecordStore, RecordType } from './recordStore.ts';
+import { environmentType, variableType, type VariableService } from './variables.ts';
 import type { WorkspaceService } from './workspaces.ts';
 
 const base = { name: 'name', position: 'position' };
@@ -25,7 +30,8 @@ const projectType: RecordType<Project> = {
   label: 'project',
   table: 'projects',
   schema: projectSchema,
-  columns: { ...base, workspaceId: 'workspace_id', description: 'description' },
+  columns: { ...base, workspaceId: 'workspace_id', description: 'description', auth: 'auth' },
+  json: ['auth'],
   projectId: (project) => project.id,
 };
 
@@ -39,7 +45,9 @@ const folderType: RecordType<Folder> = {
     projectId: 'project_id',
     parentId: 'parent_id',
     description: 'description',
+    auth: 'auth',
   },
+  json: ['auth'],
   projectId: (folder) => folder.projectId,
 };
 
@@ -59,9 +67,10 @@ const requestType: RecordType<RequestRecord> = {
     pathVariables: 'path_variables',
     headers: 'headers',
     body: 'body',
+    auth: 'auth',
     settings: 'settings',
   },
-  json: ['params', 'pathVariables', 'headers', 'body', 'settings'],
+  json: ['params', 'pathVariables', 'headers', 'body', 'auth', 'settings'],
   projectId: (request) => request.projectId,
 };
 
@@ -75,16 +84,24 @@ interface Sibling {
   position: number;
 }
 
-const names = { project: 'project', folder: 'folder', request: 'request', example: 'example' };
-
 /** Projects and everything inside them. */
 export class LibraryService {
   readonly #db: Db;
   readonly #records: RecordStore;
   readonly #workspaces: WorkspaceService;
+  readonly #variables: VariableService;
+  readonly #local: LocalValues;
   readonly #exampleType: RecordType<Example>;
 
-  constructor(db: Db, records: RecordStore, workspaces: WorkspaceService) {
+  constructor(
+    db: Db,
+    records: RecordStore,
+    workspaces: WorkspaceService,
+    variables: VariableService,
+    local: LocalValues,
+  ) {
+    this.#variables = variables;
+    this.#local = local;
     this.#db = db;
     this.#records = records;
     this.#workspaces = workspaces;
@@ -114,12 +131,18 @@ export class LibraryService {
     const projectIds = new Set(projects.map((p) => p.id));
     const requests = this.#records.list(requestType).filter((r) => projectIds.has(r.projectId));
     const requestIds = new Set(requests.map((r) => r.id));
+    const variables = this.#records
+      .list(variableType)
+      .filter((v) => v.projectId === null || projectIds.has(v.projectId));
     return {
       workspaces,
       projects,
       folders: this.#records.list(folderType).filter((f) => projectIds.has(f.projectId)),
       requests,
       examples: this.#records.list(this.#exampleType).filter((e) => requestIds.has(e.requestId)),
+      environments: this.#records.list(environmentType).filter((e) => projectIds.has(e.projectId)),
+      variables,
+      localVariables: this.#variables.listLocal(variables),
     };
   }
 
@@ -127,7 +150,7 @@ export class LibraryService {
     return this.#records.transaction(() => {
       this.#requireWorkspace(workspaceId);
       const position = after(this.#records.list(projectType, { workspaceId }));
-      const fields = { workspaceId, name, description: '', position };
+      const fields = { workspaceId, name, description: '', auth: emptyAuth.none, position };
       return this.#records.create(projectType, fields, actor);
     });
   }
@@ -135,7 +158,10 @@ export class LibraryService {
   createFolder(projectId: string, parentId: string | null, name: string, actor: Actor): Folder {
     return this.#records.transaction(() => {
       const position = after(this.#children({ projectId, folderId: parentId }));
-      const fields = { projectId, parentId, name, description: '', position };
+      const fields = {
+        ...{ projectId, parentId, name, description: '', position },
+        auth: emptyAuth.inherit,
+      };
       return this.#records.create(folderType, fields, actor);
     });
   }
@@ -149,6 +175,38 @@ export class LibraryService {
 
   updateRequest(id: string, changes: Partial<RequestContent>, actor: Actor): RequestRecord {
     return this.#records.update(requestType, id, changes, actor);
+  }
+
+  createEnvironment(projectId: string, name: string, actor: Actor): Environment {
+    return this.#records.transaction(() => {
+      this.#records.get(projectType, projectId);
+      const position = after(this.#records.list(environmentType, { projectId }));
+      return this.#records.create(environmentType, { projectId, name, position }, actor);
+    });
+  }
+
+  updateAuth(item: { type: 'project' | 'folder'; id: string }, auth: Auth, actor: Actor): void {
+    if (item.type === 'project') this.#records.update(projectType, item.id, { auth }, actor);
+    else this.#records.update(folderType, item.id, { auth }, actor);
+  }
+
+  /** Where a request is, or undefined if it was deleted. */
+  placeOf(requestId: string): Place | undefined {
+    const row = this.#db
+      .prepare(
+        `SELECT project_id AS projectId, folder_id AS folderId FROM requests
+         WHERE id = ? AND deleted_at IS NULL`,
+      )
+      .get(requestId);
+    return row as Place | undefined;
+  }
+
+  /** The auth that applies after following "same as parent". */
+  effectiveAuth(auth: Auth, place: { projectId: string | null; folderId: string | null }): Auth {
+    return effectiveAuth(auth, place, {
+      folder: (id) => this.#records.get(folderType, id),
+      project: (id) => this.#records.get(projectType, id),
+    }).auth;
   }
 
   createExample(
@@ -181,7 +239,9 @@ export class LibraryService {
     if (type === 'project') this.#records.update(projectType, id, { name }, actor);
     else if (type === 'folder') this.#records.update(folderType, id, { name }, actor);
     else if (type === 'request') this.#records.update(requestType, id, { name }, actor);
-    else this.#records.update(this.#exampleType, id, { name }, actor);
+    else if (type === 'example') this.#records.update(this.#exampleType, id, { name }, actor);
+    else if (type === 'environment') this.#records.update(environmentType, id, { name }, actor);
+    else throw new AppError('not_allowed', 'A variable is renamed in its table.');
   }
 
   /** Deletes an item and everything in it. Returns what was deleted, parents first. */
@@ -225,6 +285,8 @@ export class LibraryService {
         if (parent?.id !== requestId) {
           throw new AppError('not_allowed', 'An example belongs to its request.');
         }
+      } else if (item.type === 'environment' || item.type === 'variable') {
+        throw new AppError('not_allowed', 'This cannot be moved.');
       } else {
         this.#moveInto(item, this.#placeOf(parent), actor);
       }
@@ -286,10 +348,14 @@ export class LibraryService {
   #copy(ref: RecordRef, actor: Actor): RecordRef {
     const copyName = (name: string) => `${name.slice(0, 195)} copy`;
     if (ref.type === 'project') {
-      const { id, workspaceId, name, description } = this.#records.get(projectType, ref.id);
-      const fields = { workspaceId, name: copyName(name), description, position: 0 };
+      const { id, name, ...source } = this.#records.get(projectType, ref.id);
+      const fields = { ...source, name: copyName(name), position: 0 };
       const copy = this.#records.create(projectType, fields, actor);
       this.#copyChildren({ projectId: id, folderId: null }, copy.id, null, actor);
+      this.#copyVariables({ projectId: id, environmentId: null }, copy.id, null, actor);
+      for (const environment of this.#records.list(environmentType, { projectId: id })) {
+        this.#copyEnvironment(environment, copy.id, actor);
+      }
       return { type: 'project', id: copy.id };
     }
     if (ref.type === 'folder') {
@@ -300,6 +366,14 @@ export class LibraryService {
     if (ref.type === 'request') {
       const request = this.#records.get(requestType, ref.id);
       return this.#copyRequest({ ...request, name: copyName(request.name) }, request, actor);
+    }
+    if (ref.type === 'environment') {
+      const source = this.#records.get(environmentType, ref.id);
+      const copy = { ...source, name: copyName(source.name) };
+      return this.#copyEnvironment(copy, source.projectId, actor);
+    }
+    if (ref.type === 'variable') {
+      throw new AppError('not_allowed', 'A variable cannot be duplicated.');
     }
     const example = this.#records.get(this.#exampleType, ref.id);
     const copy = { ...example, name: copyName(example.name) };
@@ -317,11 +391,31 @@ export class LibraryService {
     }
   }
 
+  #copyEnvironment(source: Environment, projectId: string, actor: Actor): RecordRef {
+    const copy = this.#records.create(environmentType, { ...source, projectId }, actor);
+    const from = { projectId: source.projectId, environmentId: source.id };
+    this.#copyVariables(from, projectId, copy.id, actor);
+    return { type: 'environment', id: copy.id };
+  }
+
+  /** The copies also get this computer's own values. */
+  #copyVariables(
+    from: Pick<Variable, 'projectId' | 'environmentId'>,
+    projectId: string,
+    environmentId: string | null,
+    actor: Actor,
+  ): void {
+    for (const source of this.#records.list(variableType, from)) {
+      const fields = { ...source, projectId, environmentId };
+      this.#local.copy(source.id, this.#records.create(variableType, fields, actor).id);
+    }
+  }
+
   #copyFolder(source: Folder, place: Place, actor: Actor): RecordRef {
-    const { name, description, position } = source;
+    const { name, description, auth, position } = source;
     const copy = this.#records.create(
       folderType,
-      { name, description, position, projectId: place.projectId, parentId: place.folderId },
+      { name, description, auth, position, projectId: place.projectId, parentId: place.folderId },
       actor,
     );
     const from = { projectId: source.projectId, folderId: source.id };
@@ -352,6 +446,8 @@ export class LibraryService {
       folder: folderType,
       request: requestType,
       example: this.#exampleType,
+      environment: environmentType,
+      variable: variableType,
     };
     return types[type] as unknown as RecordType<RecordMeta>;
   }
@@ -378,6 +474,10 @@ export class LibraryService {
       const { requestId } = this.#records.get(this.#exampleType, id);
       return asSiblings('example', this.#records.list(this.#exampleType, { requestId }));
     }
+    if (type === 'environment') {
+      const { projectId } = this.#records.get(environmentType, id);
+      return asSiblings('environment', this.#records.list(environmentType, { projectId }));
+    }
     if (type === 'folder') {
       const { projectId, parentId } = this.#records.get(folderType, id);
       return this.#children({ projectId, folderId: parentId });
@@ -398,14 +498,26 @@ export class LibraryService {
 
   /** Everything inside an item, parents first. */
   #descendants({ type, id }: RecordRef): RecordRef[] {
-    if (type === 'example') return [];
+    if (type === 'example' || type === 'variable') return [];
+    if (type === 'environment') return this.#variablesOf({ environmentId: id });
     if (type === 'request') {
       return asSiblings('example', this.#records.list(this.#exampleType, { requestId: id })).map(
         (s) => s.ref,
       );
     }
     const place = this.#placeOf({ type, id });
-    return this.#children(place).flatMap(({ ref }) => [ref, ...this.#descendants(ref)]);
+    const inside = this.#children(place).map((s) => s.ref);
+    if (type === 'project') {
+      const environments = this.#records.list(environmentType, { projectId: id });
+      inside.push(...asSiblings('environment', environments).map((s) => s.ref));
+    }
+    const contents = inside.flatMap((ref) => [ref, ...this.#descendants(ref)]);
+    if (type !== 'project') return contents;
+    return [...contents, ...this.#variablesOf({ projectId: id, environmentId: null })];
+  }
+
+  #variablesOf(filter: Partial<Variable>): RecordRef[] {
+    return asSiblings('variable', this.#records.list(variableType, filter)).map((s) => s.ref);
   }
 
   #requireWorkspace(id: string): void {
@@ -418,6 +530,12 @@ export class LibraryService {
     try {
       if (type === 'project') {
         this.#requireWorkspace(this.#records.get(projectType, id, true).workspaceId);
+      } else if (type === 'environment') {
+        this.#records.get(projectType, this.#records.get(environmentType, id, true).projectId);
+      } else if (type === 'variable') {
+        const { projectId, environmentId } = this.#records.get(variableType, id, true);
+        if (projectId !== null) this.#records.get(projectType, projectId);
+        if (environmentId !== null) this.#records.get(environmentType, environmentId);
       } else if (type === 'example') {
         this.#records.get(requestType, this.#records.get(this.#exampleType, id, true).requestId);
       } else {
@@ -433,7 +551,7 @@ export class LibraryService {
       if (!(error instanceof AppError)) throw error;
       throw new AppError(
         'not_found',
-        `This ${names[type]} cannot be restored, because what it was in has been deleted.`,
+        `This ${type} cannot be restored, because what it was in has been deleted.`,
       );
     }
   }

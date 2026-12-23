@@ -23,7 +23,10 @@ function groupBy<T>(items: Iterable<T>, keyOf: (item: T) => string): Map<string,
 }
 
 /** Builds the sidebar tree of one workspace. */
-export function buildTree(records: Records, workspaceId: string): TreeItem[] {
+export function buildTree(
+  records: Pick<Records, 'projects' | 'folders' | 'requests' | 'examples'>,
+  workspaceId: string,
+): TreeItem[] {
   const inside = groupBy(
     [...records.folders.values(), ...records.requests.values()],
     (item) => ('parentId' in item ? item.parentId : item.folderId) ?? item.projectId,

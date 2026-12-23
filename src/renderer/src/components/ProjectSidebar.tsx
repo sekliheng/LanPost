@@ -21,6 +21,7 @@ import {
   deleteWorkspace,
   duplicateItem,
   moveItem,
+  openPage,
   openRecord,
   renameItem,
   renameWorkspace,
@@ -71,6 +72,10 @@ function entriesFor(item: TreeItem): MenuEntry[] {
           { label: 'New request', run: () => createRequest(ref) },
           { label: 'New folder…', run: () => createFolder(ref) },
           'line',
+          {
+            label: item.type === 'project' ? 'Auth and variables' : 'Auth',
+            run: () => openPage(item.type === 'project' ? 'project' : 'folder', item.id),
+          },
         ] satisfies MenuEntry[])
       : ([{ label: 'Open', run: () => openRecord(ref) }, 'line'] satisfies MenuEntry[])),
     { label: 'Rename…', run: () => renameItem(ref, item.name) },
@@ -92,7 +97,7 @@ export function ProjectSidebar() {
   const tree = useRef<TreeApi<TreeItem>>(null);
   const [menuItem, setMenuItem] = useState<TreeItem>();
   const items = useMemo(
-    () => buildTree({ projects, folders, requests, examples, workspaces: new Map() }, workspaceId),
+    () => buildTree({ projects, folders, requests, examples }, workspaceId),
     [projects, folders, requests, examples, workspaceId],
   );
 

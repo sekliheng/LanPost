@@ -7,6 +7,10 @@ import { closeTab, openUnsaved, runCommand, shortcutText, updateSettings } from 
 import { emptyRequest } from '../../../shared/requests.ts';
 import { getReady, useReady } from '../stores/data.ts';
 import { activateTab, isUnsaved, tabContent, useTabs } from '../stores/tabs.ts';
+import { useVariableSet, projectOfTab, VariablesContext } from '../lib/variables.ts';
+import { CookiesPage } from './CookiesPage.tsx';
+import { EnvironmentPicker } from './EnvironmentPicker.tsx';
+import { EnvironmentPage, FolderPage, GlobalsPage, ProjectPage } from './ItemPages.tsx';
 import { ExampleTab } from './ExampleTab.tsx';
 import { RequestEditor, UrlBar } from './RequestEditor.tsx';
 import { ResponsePane } from './ResponseView.tsx';
@@ -38,10 +42,17 @@ export function TabArea() {
             <Plus size={15} />
           </IconButton>
         </div>
+        <div className="flex-1" />
+        <EnvironmentPicker />
       </div>
       {tabs.map((tab) => (
         <Tabs.Content key={tab.id} value={tab.id} className="min-h-0 flex-1 overflow-y-auto">
           {tab.kind === 'settings' && <SettingsPage />}
+          {tab.kind === 'cookies' && <CookiesPage />}
+          {tab.kind === 'globals' && <GlobalsPage />}
+          {tab.kind === 'project' && <ProjectPage id={tab.recordId ?? ''} />}
+          {tab.kind === 'folder' && <FolderPage id={tab.recordId ?? ''} />}
+          {tab.kind === 'environment' && <EnvironmentPage id={tab.recordId ?? ''} />}
           {tab.kind === 'example' && <ExampleTab id={tab.recordId ?? ''} />}
           {tab.kind === 'request' && <RequestTab tab={tab} />}
         </Tabs.Content>
@@ -70,7 +81,6 @@ function NoTabs() {
 
 function TabHandle({ tab, isActive }: { tab: Tab; isActive: boolean }) {
   const record = useReady((s) => s.requests.get(tab.recordId ?? ''));
-  const example = useReady((s) => s.examples.get(tab.recordId ?? ''));
   const element = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (isActive) element.current?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
@@ -81,12 +91,16 @@ function TabHandle({ tab, isActive }: { tab: Tab; isActive: boolean }) {
   const requestName =
     record?.name ??
     (tab.recordId ? 'Deleted request' : url.replace(/^https?:\/\//, '') || 'New request');
-  const name =
-    tab.kind === 'settings'
-      ? 'Settings'
-      : tab.kind === 'example'
-        ? (example?.name ?? 'Deleted example')
-        : requestName;
+  const otherName = useReady((s) => {
+    const { kind } = tab;
+    if (kind === 'settings') return 'Settings';
+    if (kind === 'cookies') return 'Cookies';
+    if (kind === 'globals') return 'Global variables';
+    return kind === 'request'
+      ? ''
+      : (s[`${kind}s`].get(tab.recordId ?? '')?.name ?? `Deleted ${kind}`);
+  });
+  const name = tab.kind === 'request' ? requestName : otherName;
   return (
     <div
       ref={element}
@@ -126,36 +140,42 @@ function RequestTab({ tab }: { tab: Tab }) {
   const position = useReady((s) => s.settings.responsePosition);
   const response = useTabs((s) => s.responses[tab.id]);
   const content = tabContent(tab, record);
+  const variables = useVariableSet(projectOfTab(tab));
   const isBeside = position === 'beside';
   const requestSize = getReady().settings.requestSize;
   return (
-    <div className="flex h-full flex-col">
-      <UrlBar
-        tabId={tab.id}
-        content={content}
-        isSending={response?.status === 'sending'}
-        canSave={!record || isUnsaved(tab)}
-      />
-      <Group
-        key={position}
-        orientation={isBeside ? 'horizontal' : 'vertical'}
-        defaultLayout={{ request: requestSize, response: 100 - requestSize }}
-        onLayoutChanged={({ request }) => {
-          if (request !== undefined && Math.abs(request - getReady().settings.requestSize) > 0.5) {
-            updateSettings({ requestSize: request });
-          }
-        }}
-        className="min-h-0 flex-1 border-t border-line"
-      >
-        <Panel id="request" minSize="15%">
-          <RequestEditor tabId={tab.id} content={content} />
-        </Panel>
-        <Separator className={separatorStyle(isBeside)} />
-        <Panel id="response" minSize="15%">
-          <ResponsePane tabId={tab.id} response={response} />
-        </Panel>
-      </Group>
-    </div>
+    <VariablesContext value={variables}>
+      <div className="flex h-full flex-col">
+        <UrlBar
+          tabId={tab.id}
+          content={content}
+          isSending={response?.status === 'sending'}
+          canSave={!record || isUnsaved(tab)}
+        />
+        <Group
+          key={position}
+          orientation={isBeside ? 'horizontal' : 'vertical'}
+          defaultLayout={{ request: requestSize, response: 100 - requestSize }}
+          onLayoutChanged={({ request }) => {
+            if (
+              request !== undefined &&
+              Math.abs(request - getReady().settings.requestSize) > 0.5
+            ) {
+              updateSettings({ requestSize: request });
+            }
+          }}
+          className="min-h-0 flex-1 border-t border-line"
+        >
+          <Panel id="request" minSize="15%">
+            <RequestEditor tab={tab} record={record} content={content} />
+          </Panel>
+          <Separator className={separatorStyle(isBeside)} />
+          <Panel id="response" minSize="15%">
+            <ResponsePane tabId={tab.id} response={response} />
+          </Panel>
+        </Group>
+      </div>
+    </VariablesContext>
   );
 }
 

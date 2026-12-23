@@ -1,7 +1,7 @@
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { app, BrowserWindow, dialog, nativeTheme, session } from 'electron';
+import { app, BrowserWindow, dialog, nativeTheme, session, shell } from 'electron';
 import { APP_NAME, DEVELOPMENT_NAME, INTERNAL_NAME } from '../shared/app.ts';
 import {
   DatabaseDamagedError,
@@ -13,6 +13,7 @@ import {
 import { systemEncryptor } from './encryptor.ts';
 import { BodyStore } from './http/bodyStore.ts';
 import { createNetwork } from './http/network.ts';
+import { OAuthService } from './http/oauth.ts';
 import { HttpService } from './http/service.ts';
 import { registerIpc, sendToWindows } from './ipc/register.ts';
 import { installMenu } from './menu.ts';
@@ -90,7 +91,9 @@ function run(profile: string, isInBackground: boolean): void {
     (url) => session.defaultSession.resolveProxy(url),
     `${APP_NAME}/${app.getVersion()}`,
   );
-  const http = new HttpService(services, network, bodies);
+  const openBrowser = (url: string) => shell.openExternal(url);
+  const oauth = new OAuthService({ services, network, bodies, openBrowser });
+  const http = new HttpService(services, network, bodies, oauth);
   app.on('will-quit', () => {
     bodies.clear();
     db.close();
@@ -98,7 +101,7 @@ function run(profile: string, isInBackground: boolean): void {
 
   lockDownWebContents();
   serveUi(join(import.meta.dirname, '../renderer'));
-  registerIpc({ services, http, bodies, profile });
+  registerIpc({ services, http, oauth, bodies, profile });
   installMenu((command) => sendToWindows({ type: 'command', command }));
 
   nativeTheme.themeSource = services.settings.get().theme;

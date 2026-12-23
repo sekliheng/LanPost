@@ -26,6 +26,8 @@ const empty: Records = {
   folders: new Map(),
   requests: new Map(),
   examples: new Map(),
+  environments: new Map(),
+  variables: new Map(),
 };
 
 let data: typeof import('./data.ts');
@@ -93,8 +95,13 @@ describe('the tree', () => {
   it('nests folders, requests and examples in order', () => {
     const records: Records = {
       ...empty,
-      projects: new Map([['p', { ...meta('p'), workspaceId: 'w' }]]),
-      folders: new Map([['f', { ...meta('f'), position: 2, projectId: 'p', parentId: null }]]),
+      projects: new Map([['p', { ...meta('p'), workspaceId: 'w', auth: { type: 'none' } }]]),
+      folders: new Map([
+        [
+          'f',
+          { ...meta('f'), position: 2, projectId: 'p', parentId: null, auth: { type: 'none' } },
+        ],
+      ]),
       requests: new Map([
         ['r', request()],
         ['s', request({ id: 's', folderId: 'f' })],

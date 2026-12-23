@@ -4,6 +4,7 @@ import { Group, Panel, Separator } from 'react-resizable-panels';
 import { APP_NAME } from '../../shared/app.ts';
 import { ConsolePanel } from './components/ConsolePanel.tsx';
 import { Dialogs } from './components/Dialogs.tsx';
+import { EnvironmentSidebar } from './components/EnvironmentSidebar.tsx';
 import { HistorySidebar } from './components/HistorySidebar.tsx';
 import { IconRail } from './components/IconRail.tsx';
 import { NoticeArea } from './components/Notice.tsx';
@@ -100,7 +101,9 @@ function Shell() {
           className="min-w-0 flex-1"
         >
           <Panel id="sidebar" minSize={180} maxSize="50%">
-            {view === 'projects' ? <ProjectSidebar /> : <HistorySidebar />}
+            {view === 'projects' && <ProjectSidebar />}
+            {view === 'environments' && <EnvironmentSidebar />}
+            {view === 'history' && <HistorySidebar />}
           </Panel>
           <Separator className={separatorStyle(true)} />
           <Panel id="main" minSize="40%">

@@ -187,10 +187,10 @@ export function FormTable({ rows, onChange }: Omit<Shared<FormRow>, 'noun'>) {
           {row.kind === 'file' ? (
             <FileField file={row.file} label={label} onChange={(file) => change({ file })} />
           ) : (
-            <input
+            <Autocomplete
               aria-label={`${label} value`}
               value={row.value}
-              onChange={(event) => change({ value: event.target.value })}
+              onValueChange={(value) => change({ value })}
               className={cell}
             />
           )}

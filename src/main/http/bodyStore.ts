@@ -60,6 +60,11 @@ export class BodyStore {
     if (path) void removeQuietly(path);
   }
 
+  /** For a response that is not kept. */
+  discard(body: StoredBody): void {
+    if (body.path) void removeQuietly(body.path);
+  }
+
   async saveTo(response: StoredResponse, target: string): Promise<void> {
     if (response.body.path) await copyFile(response.body.path, target);
     else await writeFile(target, response.body.shown);

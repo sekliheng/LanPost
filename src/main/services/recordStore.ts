@@ -25,6 +25,8 @@ export interface RecordType<T extends RecordMeta> {
   columns: Record<Exclude<keyof T, keyof RecordMeta>, string>;
   /** Fields stored as JSON text. */
   json?: readonly (keyof T)[];
+  /** Fields stored as 0 or 1. */
+  booleans?: readonly (keyof T)[];
   /** The project this record belongs to, which decides who may see its changes. */
   projectId: (record: T) => string | null;
 }
@@ -202,12 +204,14 @@ export class RecordStore {
   #read<T extends RecordMeta>(type: RecordType<T>, row: unknown): T {
     const values = { ...(row as Record<keyof T, unknown>) };
     for (const field of type.json ?? []) values[field] = JSON.parse(String(values[field]));
+    for (const field of type.booleans ?? []) values[field] = values[field] === 1;
     return type.schema.parse(values);
   }
 
   #stored<T extends RecordMeta>(type: RecordType<T>, record: T): Record<string, unknown> {
     const values: Record<keyof T, unknown> = { ...record };
     for (const field of type.json ?? []) values[field] = JSON.stringify(values[field]);
+    for (const field of type.booleans ?? []) values[field] = values[field] ? 1 : 0;
     return values;
   }
 

@@ -1,0 +1,143 @@
+import type { ReactNode } from 'react';
+import type { Auth } from '../../../shared/auth.ts';
+import { chooseEnvironment, reportFailure } from '../lib/actions.ts';
+import { api, unwrap } from '../lib/api.ts';
+import { useDraft } from '../lib/useDraft.ts';
+import { useVariableSet, VariablesContext } from '../lib/variables.ts';
+import { useReady } from '../stores/data.ts';
+import { AuthEditor } from './AuthEditor.tsx';
+import { Button } from './ui.tsx';
+import { VariablesTable } from './VariablesTable.tsx';
+
+const Gone = ({ what }: { what: string }) => (
+  <p className="p-8 text-muted">This {what} was deleted.</p>
+);
+
+function Page({
+  title,
+  help,
+  action,
+  children,
+}: {
+  title: string;
+  help: string;
+  action?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <div className="p-6">
+      <div className="mb-5 flex items-start gap-3">
+        <div className="min-w-0 flex-1">
+          <h1 className="truncate text-lg font-semibold">{title}</h1>
+          <p className="text-muted">{help}</p>
+        </div>
+        {action}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+const Heading = ({ children }: { children: string }) => (
+  <h2 className="mb-2 font-semibold">{children}</h2>
+);
+
+function SavedAuth({
+  item,
+  auth,
+  place,
+}: {
+  item: { type: 'project' | 'folder'; id: string };
+  auth: Auth;
+  place: { projectId: string; folderId: string | null };
+}) {
+  const draft = useDraft<Auth>(auth, (next) =>
+    reportFailure(unwrap(api.updateAuth({ item, auth: next }))),
+  );
+  return (
+    <AuthEditor
+      auth={draft.value}
+      saved={auth}
+      onChange={draft.change}
+      place={place}
+      canInherit={item.type === 'folder'}
+    />
+  );
+}
+
+export function ProjectPage({ id }: { id: string }) {
+  const project = useReady((s) => s.projects.get(id));
+  const variables = useVariableSet(id);
+  if (!project) return <Gone what="project" />;
+  return (
+    <VariablesContext value={variables}>
+      <Page title={project.name} help="Auth and variables for everything in this project.">
+        <section className="mb-8">
+          <Heading>Auth</Heading>
+          <SavedAuth
+            item={{ type: 'project', id }}
+            auth={project.auth}
+            place={{ projectId: id, folderId: null }}
+          />
+        </section>
+        <section>
+          <Heading>Project variables</Heading>
+          <VariablesTable projectId={id} environmentId={null} />
+        </section>
+      </Page>
+    </VariablesContext>
+  );
+}
+
+export function FolderPage({ id }: { id: string }) {
+  const folder = useReady((s) => s.folders.get(id));
+  const variables = useVariableSet(folder?.projectId ?? null);
+  if (!folder) return <Gone what="folder" />;
+  const place = { projectId: folder.projectId, folderId: folder.parentId };
+  return (
+    <VariablesContext value={variables}>
+      <Page title={folder.name} help="Auth for the requests in this folder.">
+        <SavedAuth item={{ type: 'folder', id }} auth={folder.auth} place={place} />
+      </Page>
+    </VariablesContext>
+  );
+}
+
+export function EnvironmentPage({ id }: { id: string }) {
+  const environment = useReady((s) => s.environments.get(id));
+  const project = useReady((s) => s.projects.get(environment?.projectId ?? ''));
+  const chosen = useReady((s) => s.settings.activeEnvironments[environment?.projectId ?? '']);
+  const variables = useVariableSet(environment?.projectId ?? null, id);
+  if (!environment || !project) return <Gone what="environment" />;
+  return (
+    <VariablesContext value={variables}>
+      <Page
+        title={environment.name}
+        help={`Environment of “${project.name}”. Its variables come before those of the project.`}
+        action={
+          chosen === id ? (
+            <span className="flex h-7 items-center text-accent">In use</span>
+          ) : (
+            <Button onClick={() => chooseEnvironment(project.id, id)}>Use this environment</Button>
+          )
+        }
+      >
+        <VariablesTable projectId={project.id} environmentId={id} />
+      </Page>
+    </VariablesContext>
+  );
+}
+
+export function GlobalsPage() {
+  const variables = useVariableSet(null);
+  return (
+    <VariablesContext value={variables}>
+      <Page
+        title="Global variables"
+        help="Available in every project on this computer. They are never shared."
+      >
+        <VariablesTable projectId={null} environmentId={null} />
+      </Page>
+    </VariablesContext>
+  );
+}

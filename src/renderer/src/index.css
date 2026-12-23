@@ -86,6 +86,16 @@
   }
 }
 
+.variable {
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--accent) 20%, transparent);
+}
+.variable-missing {
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--danger) 20%, transparent);
+  text-decoration: underline wavy var(--danger) 1px;
+}
+
 .drag {
   -webkit-app-region: drag;
 }

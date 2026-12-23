@@ -26,6 +26,8 @@ export function openDatabase(folder: string, migrations = allMigrations): Db {
   try {
     db = new Database(join(folder, FILE_NAME));
     db.pragma('journal_mode = WAL');
+    // Overwrites deleted data, so a value that became secret does not linger in the file.
+    db.pragma('secure_delete = ON');
     // FULL also protects the last saved change against power loss, not only app crashes.
     db.pragma('synchronous = FULL');
     db.pragma('busy_timeout = 5000');

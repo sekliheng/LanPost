@@ -35,8 +35,17 @@ export interface Network {
   clientCertificateFor(url: URL): Promise<TlsFiles | undefined>;
 }
 
+/** Cookies are read and stored for every step of a redirect. */
+export interface Cookies {
+  headerFor(url: string): Promise<{ name: string; value: string }[]>;
+  store(url: string, setCookie: string[]): Promise<void>;
+}
+
 export interface EngineInput {
   request: RequestContent;
+  /** Headers from the auth settings. Not passed on to another server. */
+  credentials?: HeaderList;
+  cookies?: Cookies;
   network: Network;
   findFile: FindFile;
   newWriter: () => BodyWriter;
@@ -115,11 +124,19 @@ export async function sendRequest(input: EngineInput): Promise<EngineResult> {
     address = url.href;
     let method = checkedMethod(request.method);
     let body = await prepareBody(request.body, input.findFile);
-    let headers = requestHeaders(request, url, body, input.network.userAgent);
+    let headers = requestHeaders(input, url, body);
 
     for (let redirects = 0; ; redirects++) {
       proxy = await input.network.proxyFor(url);
-      const hop = await exchange({ input, watchdog, exchanges, url, method, headers, body, proxy });
+      const hop = await exchange({
+        ...{ input, watchdog, exchanges, url, method, body, proxy },
+        headers: await withCookies(headers, url, input.cookies),
+      });
+      const setCookie = hop.headers.filter(([name]) => name.toLowerCase() === 'set-cookie');
+      await input.cookies?.store(
+        url.href,
+        setCookie.map(([, value]) => value),
+      );
       const location = headerValue(hop.headers, 'location');
       const isRedirect = [301, 302, 303, 307, 308].includes(hop.status) && location !== undefined;
       if (!isRedirect || !followRedirects) {
@@ -147,7 +164,9 @@ export async function sendRequest(input: EngineInput): Promise<EngineResult> {
       }
 
       const next = nextUrl(location, url);
-      if (next.origin !== url.origin) headers = withoutCredentials(headers);
+      if (next.origin !== url.origin) {
+        headers = withoutCredentials(headers, input.credentials);
+      }
       const becomesGet =
         (hop.status === 303 && method !== 'HEAD' && method !== 'GET') ||
         ((hop.status === 301 || hop.status === 302) && method === 'POST');
@@ -342,14 +361,17 @@ function checkedMethod(method: string): string {
 
 /** Adds what the user left out. A header the user set always wins. */
 function requestHeaders(
-  request: RequestContent,
+  { request, credentials = [], network }: EngineInput,
   url: URL,
   body: PreparedBody | undefined,
-  userAgent: string,
 ): HeaderList {
   const headers: HeaderList = request.headers
     .filter((row) => row.enabled && row.key.trim() !== '')
     .map((row) => [row.key.trim(), row.value.trim()]);
+  const add = (name: string, value: string) => {
+    if (headerValue(headers, name) === undefined) headers.push([name, value]);
+  };
+  for (const [name, value] of credentials) add(name, value);
   for (const [name, value] of headers) {
     if (!/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(name)) {
       throw new InputError('input', `“${name}” is not a valid header name.`, '', [
@@ -365,16 +387,13 @@ function requestHeaders(
       );
     }
   }
-  const add = (name: string, value: string) => {
-    if (headerValue(headers, name) === undefined) headers.push([name, value]);
-  };
   if (url.username !== '' || url.password !== '') {
     const credentials = [url.username, url.password].map(decodeURIComponent).join(':');
     add('Authorization', `Basic ${Buffer.from(credentials).toString('base64')}`);
     url.username = '';
     url.password = '';
   }
-  add('User-Agent', userAgent);
+  add('User-Agent', network.userAgent);
   add('Accept', '*/*');
   add('Accept-Encoding', 'gzip, deflate, br, zstd');
   if (body?.contentType) add('Content-Type', body.contentType);
@@ -393,8 +412,24 @@ function nextUrl(location: string, current: URL): URL {
   );
 }
 
-const withoutCredentials = (headers: HeaderList): HeaderList =>
-  headers.filter(([name]) => !/^(authorization|cookie|host)$/i.test(name));
+const withoutCredentials = (headers: HeaderList, credentials: HeaderList = []): HeaderList =>
+  headers.filter(
+    ([name]) =>
+      !/^(authorization|cookie|host)$/i.test(name) && headerValue(credentials, name) === undefined,
+  );
+
+/** A Cookie header the user set replaces the saved cookies. */
+async function withCookies(
+  headers: HeaderList,
+  url: URL,
+  cookies: Cookies | undefined,
+): Promise<HeaderList> {
+  if (!cookies || headerValue(headers, 'cookie') !== undefined) return headers;
+  const saved = await cookies.headerFor(url.href);
+  if (saved.length === 0) return headers;
+  const text = saved.map(({ name, value }) => (name === '' ? value : `${name}=${value}`));
+  return [...headers, ['Cookie', text.join('; ')]];
+}
 
 const proxyOrigin = ({ host, port }: Proxy) =>
   `http://${host.includes(':') ? `[${host}]` : host}:${port}`;

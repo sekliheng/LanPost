@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { authSchema, emptyAuth } from './auth.ts';
 
 /** Points to a file on this computer. The path itself stays in main, in local_values. */
 export const fileRefSchema = z.object({ fileId: z.uuid(), fileName: z.string() });
@@ -70,6 +71,7 @@ export const requestContentSchema = z.object({
   pathVariables: z.array(pathVariableSchema),
   headers: z.array(rowSchema),
   body: bodySchema,
+  auth: authSchema,
   settings: requestSettingsSchema,
 });
 export type RequestContent = z.infer<typeof requestContentSchema>;
@@ -86,6 +88,7 @@ export const emptyRequest = (): RequestContent => ({
   pathVariables: [],
   headers: [],
   body: { type: 'none' },
+  auth: emptyAuth.inherit,
   settings: defaultRequestSettings,
 });
 

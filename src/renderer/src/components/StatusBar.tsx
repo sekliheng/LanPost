@@ -1,4 +1,4 @@
-import { Columns2, Rows2, SquareTerminal } from 'lucide-react';
+import { Columns2, Cookie, Rows2, SquareTerminal } from 'lucide-react';
 import { runCommand } from '../lib/actions.ts';
 import { activeWorkspace, useReady } from '../stores/data.ts';
 import { useUi } from '../stores/ui.ts';
@@ -19,6 +19,9 @@ export function StatusBar() {
         className={`${buttonStyle} ${isConsoleOpen ? 'text-accent' : ''}`}
       >
         <SquareTerminal size={13} /> Console
+      </button>
+      <button type="button" onClick={() => runCommand('open-cookies')} className={buttonStyle}>
+        <Cookie size={13} /> Cookies
       </button>
       <span className="min-w-0 flex-1 truncate">{workspace}</span>
       <button type="button" onClick={() => runCommand('toggle-layout')} className={buttonStyle}>

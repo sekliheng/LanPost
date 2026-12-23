@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { authSchema } from './auth.ts';
 import { requestContentSchema } from './requests.ts';
 
 /** Fields every stored record carries. LAN sync relies on them. */
@@ -23,13 +24,18 @@ const named = recordMetaSchema.extend({ name: recordNameSchema, position: z.numb
 export const workspaceSchema = named.extend({ description: z.string() });
 export type Workspace = z.infer<typeof workspaceSchema>;
 
-export const projectSchema = named.extend({ workspaceId: z.uuid(), description: z.string() });
+export const projectSchema = named.extend({
+  workspaceId: z.uuid(),
+  description: z.string(),
+  auth: authSchema,
+});
 export type Project = z.infer<typeof projectSchema>;
 
 export const folderSchema = named.extend({
   projectId: z.uuid(),
   parentId: z.uuid().nullable(),
   description: z.string(),
+  auth: authSchema,
 });
 export type Folder = z.infer<typeof folderSchema>;
 
@@ -53,6 +59,36 @@ export const exampleSchema = named.extend({
 });
 export type Example = z.infer<typeof exampleSchema>;
 
+export const environmentSchema = named.extend({ projectId: z.uuid() });
+export type Environment = z.infer<typeof environmentSchema>;
+
+export const variableKeySchema = z
+  .string()
+  .trim()
+  .max(200, 'Use 200 characters or fewer.')
+  .regex(/^([^{}$][^{}]*)?$/, 'A name cannot contain braces or start with "$".');
+
+export const variableSchema = recordMetaSchema.extend({
+  scope: z.enum(['global', 'project', 'environment']),
+  projectId: z.uuid().nullable(),
+  environmentId: z.uuid().nullable(),
+  key: variableKeySchema,
+  /** The shared value. Always empty for a secret. */
+  value: z.string().max(1_000_000),
+  isSecret: z.boolean(),
+  enabled: z.boolean(),
+  position: z.number(),
+});
+export type Variable = z.infer<typeof variableSchema>;
+
+/** This computer's own value for a variable. Of a secret, only its existence is told. */
+export const localVariableSchema = z.discriminatedUnion('kind', [
+  z.object({ variableId: z.uuid(), kind: z.literal('plain'), value: z.string() }),
+  z.object({ variableId: z.uuid(), kind: z.literal('secret') }),
+  z.object({ variableId: z.uuid(), kind: z.literal('none') }),
+]);
+export type LocalVariable = z.infer<typeof localVariableSchema>;
+
 export const changeOperationSchema = z.enum(['create', 'update', 'delete', 'restore']);
 export type ChangeOperation = z.infer<typeof changeOperationSchema>;
 
@@ -70,12 +106,14 @@ export const recordChangeSchema = z.discriminatedUnion('recordType', [
   change('folder', folderSchema),
   change('request', requestSchema),
   change('example', exampleSchema),
+  change('environment', environmentSchema),
+  change('variable', variableSchema),
 ]);
 export type RecordChange = z.infer<typeof recordChangeSchema>;
 export type RecordTypeName = RecordChange['recordType'];
 
 export const recordRefSchema = z.strictObject({
-  type: z.enum(['project', 'folder', 'request', 'example']),
+  type: z.enum(['project', 'folder', 'request', 'example', 'environment', 'variable']),
   id: z.uuid(),
 });
 export type RecordRef = z.infer<typeof recordRefSchema>;
@@ -86,6 +124,9 @@ export const librarySchema = z.object({
   folders: z.array(folderSchema),
   requests: z.array(requestSchema),
   examples: z.array(exampleSchema),
+  environments: z.array(environmentSchema),
+  variables: z.array(variableSchema),
+  localVariables: z.array(localVariableSchema),
 });
-/** Everything shown in the sidebar, for all workspaces. */
+/** Everything the UI keeps in memory, for all workspaces. */
 export type Library = z.infer<typeof librarySchema>;

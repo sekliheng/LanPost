@@ -7,9 +7,11 @@ import {
   type IpcMethod,
 } from '../../shared/ipc.ts';
 import type { BodyStore } from '../http/bodyStore.ts';
+import type { OAuthService } from '../http/oauth.ts';
 import type { HttpService } from '../http/service.ts';
 import { isUiUrl } from '../security.ts';
 import { AppError } from '../services/errors.ts';
+import { AUTH_FIELD } from '../services/localValues.ts';
 import type { Services } from '../services/index.ts';
 import { dispatch, type Handlers } from './dispatch.ts';
 import { chooseFile, saveResponse } from './files.ts';
@@ -17,12 +19,14 @@ import { chooseFile, saveResponse } from './files.ts';
 interface Dependencies {
   services: Services;
   http: HttpService;
+  oauth: OAuthService;
   bodies: BodyStore;
   profile: string;
 }
 
-export function registerIpc({ services, http, bodies, profile }: Dependencies): void {
-  const { workspaces, library, tabs, history, settings, localValues, localActor: me } = services;
+export function registerIpc({ services, http, oauth, bodies, profile }: Dependencies): void {
+  const { workspaces, library, variables, cookies, tabs, history, settings } = services;
+  const { localValues, localActor: me } = services;
   const handlers: Handlers = {
     'app:info': () => ({
       version: app.getVersion(),
@@ -43,6 +47,19 @@ export function registerIpc({ services, http, bodies, profile }: Dependencies): 
     'requests:create': ({ projectId, folderId, name, content }) =>
       library.createRequest({ projectId, folderId }, name, content, me),
     'requests:update': ({ id, changes }) => library.updateRequest(id, changes, me),
+    'auth:update': ({ item, auth }) => library.updateAuth(item, auth, me),
+    'secrets:set': ({ secretId, value }) => localValues.setSecret(secretId, AUTH_FIELD, value),
+    'secrets:get': async ({ secretId }) =>
+      (await localValues.getSecret(secretId, AUTH_FIELD)) ?? null,
+
+    'environments:create': ({ projectId, name }) => library.createEnvironment(projectId, name, me),
+    'variables:create': ({ projectId, environmentId, ...fields }) =>
+      variables.create({ projectId, environmentId }, fields, me),
+    'variables:update': ({ id, changes }) => variables.update(id, changes, me),
+    'variables:setSecret': ({ id, isSecret }) => variables.setSecret(id, isSecret, me),
+    'variables:setLocal': ({ id, value }) => variables.setLocal(id, value),
+    'variables:reveal': ({ id }) => variables.reveal(id),
+
     'examples:create': ({ requestId, name, request, responseId }) => {
       const response = bodies.get(responseId);
       if (!response) {
@@ -70,6 +87,18 @@ export function registerIpc({ services, http, bodies, profile }: Dependencies): 
 
     'http:send': (input) => http.send(input),
     'http:cancel': ({ sendId }) => http.cancel(sendId),
+    'oauth:getToken': ({ flowId, auth, projectId, verifyTls }) =>
+      oauth.getToken(flowId, auth, projectId, verifyTls),
+    'oauth:cancel': ({ flowId }) => oauth.cancel(flowId),
+    'oauth:status': ({ auth, projectId }) => oauth.status(auth, projectId),
+    'oauth:forget': ({ auth, projectId }) => oauth.forget(auth, projectId),
+
+    'cookies:list': ({ workspaceId }) => cookies.list(workspaceId),
+    'cookies:save': ({ workspaceId, cookie, previous }) =>
+      cookies.put(workspaceId, cookie, previous),
+    'cookies:delete': ({ workspaceId, cookie }) => cookies.delete(workspaceId, cookie),
+    'cookies:clear': ({ workspaceId }) => cookies.clear(workspaceId),
+
     'responses:release': ({ tabId }) => bodies.release(tabId),
     'responses:save': ({ responseId }) => saveResponse(bodies, responseId),
 

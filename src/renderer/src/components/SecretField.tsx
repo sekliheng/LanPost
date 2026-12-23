@@ -1,0 +1,114 @@
+import { Eye, EyeOff } from 'lucide-react';
+import { useState } from 'react';
+import { emptySecret, isOnlyReferences, type SecretText } from '../../../shared/auth.ts';
+import { attempt } from '../lib/actions.ts';
+import { api, unwrap } from '../lib/api.ts';
+import { Autocomplete } from './Autocomplete.tsx';
+import { IconButton, inputStyle } from './ui.tsx';
+
+/** A masked field. The text only comes here from main when the user asks to see it. */
+export function MaskedInput({
+  label,
+  text,
+  isSaved,
+  onChange,
+  load,
+  className = '',
+  placeholder = '',
+  ...props
+}: Omit<React.ComponentProps<'input'>, 'value' | 'onChange' | 'type'> & {
+  label: string;
+  /** Undefined until it is loaded or typed. */
+  text: string | undefined;
+  isSaved: boolean;
+  onChange: (text: string) => void;
+  /** Fetches the saved text, so that it can be shown and edited. */
+  load: () => Promise<void>;
+}) {
+  const [isShown, setShown] = useState(false);
+  const toggle = () =>
+    attempt(async () => {
+      if (!isShown && text === undefined && isSaved) await load();
+      setShown(!isShown);
+    });
+  const isReference = isOnlyReferences(text ?? '');
+  const shared = {
+    'aria-label': label,
+    placeholder: isSaved && text === undefined ? '••••••••' : placeholder,
+    className: `${className} pr-8`,
+  };
+  return (
+    <div className="relative min-w-0 flex-1">
+      {isShown || isReference ? (
+        <Autocomplete {...props} {...shared} value={text ?? ''} onValueChange={onChange} />
+      ) : (
+        <input
+          {...props}
+          {...shared}
+          type="password"
+          autoComplete="off"
+          value={text ?? ''}
+          onChange={(event) => onChange(event.target.value)}
+          className={`w-full ${shared.className}`}
+        />
+      )}
+      {!isReference && (
+        <IconButton
+          label={isShown ? `Hide ${label}` : `Show ${label}`}
+          className="absolute top-0.5 right-0.5"
+          onClick={toggle}
+        >
+          {isShown ? <EyeOff size={13} /> : <Eye size={13} />}
+        </IconButton>
+      )}
+    </div>
+  );
+}
+
+/** Secrets made here. Others may also be used by a saved request, a copy or the history. */
+const madeHere = new Set<string>();
+
+/** A password or token in auth settings. It can also name a variable, such as {{token}}. */
+export function SecretField({
+  label,
+  value,
+  saved,
+  onChange,
+}: {
+  label: string;
+  value: SecretText;
+  /** The secret in the saved record, which must not change before the user saves. */
+  saved: SecretText | undefined;
+  onChange: (value: SecretText) => void;
+}) {
+  const [known, setKnown] = useState<{ id: string; text: string }>();
+  const { secretId } = value;
+  const text = secretId === null ? value.text : known?.id === secretId ? known.text : undefined;
+
+  const change = (next: string) => {
+    if (next === '') return onChange(emptySecret);
+    if (isOnlyReferences(next)) return onChange({ text: next, secretId: null });
+    const canReplace = secretId !== null && madeHere.has(secretId) && secretId !== saved?.secretId;
+    const id = canReplace ? secretId : crypto.randomUUID();
+    madeHere.add(id);
+    setKnown({ id, text: next });
+    attempt(() => unwrap(api.setSecret({ secretId: id, value: next })));
+    onChange({ text: '', secretId: id });
+  };
+  const load = async () => {
+    if (secretId === null) return;
+    const found = await unwrap(api.getSecret({ secretId }));
+    if (found === null) throw new Error(`This computer does not have this value. Enter it again.`);
+    setKnown({ id: secretId, text: found });
+  };
+  return (
+    <MaskedInput
+      label={label}
+      text={text}
+      isSaved={secretId !== null}
+      onChange={change}
+      load={load}
+      className={inputStyle}
+    />
+  );
+}

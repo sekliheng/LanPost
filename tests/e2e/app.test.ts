@@ -119,7 +119,7 @@ test('works by keyboard', async ({ launch }) => {
   await expect(page.getByRole('treeitem', { name: 'Keys' })).toBeVisible();
 
   await page.keyboard.press(`${modifier}+t`);
-  await page.getByRole('textbox', { name: 'URL' }).fill('localhost/a');
+  await page.getByRole('combobox', { name: 'URL' }).fill('localhost/a');
   await page.keyboard.press(`${modifier}+w`);
   await expect(page.getByRole('dialog', { name: 'Save your changes?' })).toBeVisible();
   await page.keyboard.press('Escape');

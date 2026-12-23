@@ -30,6 +30,8 @@ export type ClientCertificate = z.infer<typeof clientCertificateSchema>;
 export const settingsSchema = z.object({
   theme: themeSchema,
   activeWorkspaceId: z.uuid().nullable(),
+  /** The chosen environment of each project. */
+  activeEnvironments: z.record(z.uuid(), z.uuid()),
   /** Where the response goes relative to the request. */
   responsePosition: z.enum(['below', 'beside']),
   /** Panel sizes in percent. */
@@ -44,6 +46,7 @@ export type Settings = z.infer<typeof settingsSchema>;
 export const defaultSettings: Settings = {
   theme: 'system',
   activeWorkspaceId: null,
+  activeEnvironments: {},
   responsePosition: 'below',
   sidebarSize: 20,
   requestSize: 45,

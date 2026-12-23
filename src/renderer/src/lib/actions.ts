@@ -6,6 +6,7 @@ import {
   emptyRequest,
   type RequestContent,
 } from '../../../shared/requests.ts';
+import type { Tab as SavedTab, TabKind } from '../../../shared/tabs.ts';
 import type { Settings } from '../../../shared/settings.ts';
 import { logExchanges } from '../stores/console.ts';
 import { activeWorkspace, getReady, inOrder, useData } from '../stores/data.ts';
@@ -25,12 +26,20 @@ import {
 } from '../stores/tabs.ts';
 import { closeDialog, notify, openDialog, useUi } from '../stores/ui.ts';
 import { api, messageOf, unwrap } from './api.ts';
+import { projectOfTab } from './variables.ts';
 import { forgetTab } from './useTabMemory.ts';
 
 /** Runs something the user asked for, and shows a message if it fails. */
 export function attempt(work: () => Promise<unknown>): void {
   work().catch((error: unknown) => notify({ tone: 'error', message: messageOf(error) }));
 }
+
+/** The same for saving in the background. Never rejects. */
+export const reportFailure = (work: Promise<unknown>): Promise<void> =>
+  work.then(
+    () => undefined,
+    (error: unknown) => notify({ tone: 'error', message: messageOf(error) }),
+  );
 
 export const updateSettings = (changes: Partial<Settings>) =>
   attempt(() => unwrap(api.updateSettings(changes)));
@@ -149,16 +158,54 @@ export const deleteItem = (item: RecordRef, name: string) =>
 export const moveItem = (item: RecordRef, parent: RecordRef | null, beforeId: string | null) =>
   attempt(() => unwrap(api.moveItem({ item, parent, beforeId })));
 
-// Tabs
+// Environments
 
-/** Shows a request or example. Projects and folders have nothing to show yet. */
-export function openRecord({ type, id }: RecordRef): void {
-  if (type === 'request' || type === 'example') openTab(newTab({ kind: type, recordId: id }));
+export const createEnvironment = (projectId: string) =>
+  askName('New environment', 'Create', '', async (name) => {
+    const { id } = await unwrap(api.createEnvironment({ projectId, name }));
+    chooseEnvironment(projectId, id);
+    openPage('environment', id);
+  });
+
+export function chooseEnvironment(projectId: string, environmentId: string | null): void {
+  const rest = Object.entries(getReady().settings.activeEnvironments).filter(
+    ([id]) => id !== projectId,
+  );
+  if (environmentId !== null) rest.push([projectId, environmentId]);
+  updateSettings({ activeEnvironments: Object.fromEntries(rest) });
 }
 
-export const openSettings = () => openTab(newTab({ kind: 'settings' }));
+// Tabs
 
-export const openUnsaved = (content: RequestContent) => openTab(newTab({ draft: content }));
+/** Shows what choosing an item opens. The settings of projects and folders have a menu entry. */
+export function openRecord({ type, id }: RecordRef): void {
+  if (type === 'request' || type === 'example' || type === 'environment') {
+    openTab(newTab({ kind: type, recordId: id }));
+  }
+}
+
+export const openPage = (kind: Exclude<TabKind, 'request' | 'example'>, recordId?: string) =>
+  openTab(newTab({ kind, recordId: recordId ?? null }));
+
+export const openSettings = () => openPage('settings');
+
+/** The project in view, whose variables a new request starts with. */
+function currentProject(): string | null {
+  const { tabs, activeTabId } = useTabs.getState();
+  const active = tabs.find((tab) => tab.id === activeTabId);
+  const inView = active && projectOfTab(active);
+  if (inView) return inView;
+  const ready = getReady();
+  const { id } = activeWorkspace(ready);
+  const projects = [...ready.projects.values()].filter((p) => p.workspaceId === id);
+  return projects.length === 1 ? (projects[0]?.id ?? null) : null;
+}
+
+export const openUnsaved = (content: RequestContent, projectId = currentProject()) =>
+  openTab(newTab({ draft: content, projectId }));
+
+export const setTabProject = (tabId: string, projectId: string | null) =>
+  updateTab(tabId, { projectId });
 
 export function closeTab(id: string): void {
   const tab = getTab(id);
@@ -241,14 +288,14 @@ export function flushTabs(): void {
 async function loadTabs(workspaceId: string): Promise<void> {
   const { tabs, activeTabId } = await unwrap(api.getTabs({ workspaceId }));
   if (activeWorkspace(getReady()).id !== workspaceId) return;
-  const { requests, examples } = getReady();
+  const ready = getReady();
+  const exists = ({ kind, recordId }: SavedTab) => {
+    const id = recordId ?? '';
+    if (kind === 'settings' || kind === 'globals' || kind === 'cookies') return true;
+    return ready[`${kind}s`].has(id);
+  };
   // Skip tabs whose record is gone, unless they hold unsaved edits.
-  const usable = tabs.filter(
-    (tab) =>
-      tab.draft !== null ||
-      tab.kind === 'settings' ||
-      (tab.kind === 'example' ? examples : requests).has(tab.recordId ?? ''),
-  );
+  const usable = tabs.filter((tab) => tab.draft !== null || exists(tab));
   const active = usable.find((tab) => tab.id === activeTabId) ?? usable.at(-1);
   useTabs.setState({ workspaceId, tabs: usable, activeTabId: active?.id ?? null });
 }
@@ -286,7 +333,9 @@ export function send(tabId: string): void {
   setResponse(tabId, { status: 'sending', sendId, startedAt: Date.now() });
 
   const requestId = recordOf(tab)?.id ?? null;
-  unwrap(api.send({ sendId, tabId, workspaceId, requestId, request })).then(
+  unwrap(
+    api.send({ sendId, tabId, workspaceId, requestId, projectId: projectOfTab(tab), request }),
+  ).then(
     (result) => {
       const { exchanges, outcome, sentAt } = result;
       logExchanges(
@@ -340,7 +389,10 @@ export function saveAsExample(tabId: string, responseId: string, request: Reques
 }
 
 export const openHistoryEntry = (id: string) =>
-  attempt(async () => openUnsaved((await unwrap(api.getHistoryEntry({ id }))).request));
+  attempt(async () => {
+    const { request, requestId } = await unwrap(api.getHistoryEntry({ id }));
+    openUnsaved(request, getReady().requests.get(requestId ?? '')?.projectId);
+  });
 
 // Commands
 
@@ -371,6 +423,8 @@ export function runCommand(command: Command): void {
       return openDialog({ kind: 'palette' });
     case 'open-settings':
       return openSettings();
+    case 'open-cookies':
+      return openPage('cookies');
     case 'toggle-console':
       return useUi.setState(({ isConsoleOpen }) => ({ isConsoleOpen: !isConsoleOpen }));
     case 'toggle-layout':

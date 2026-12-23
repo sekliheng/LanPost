@@ -10,8 +10,12 @@ import {
 } from '../../../shared/requests.ts';
 import { paramsFromUrl, pathVariablesFromUrl, urlWithParams } from '../../../shared/url.ts';
 import { formatJson, isJson } from '../../../shared/format.ts';
+import type { RequestRecord } from '../../../shared/records.ts';
+import type { Tab } from '../../../shared/tabs.ts';
 import { cancel, editRequest, saveTab, send, shortcutText } from '../lib/actions.ts';
 import { useTabMemory } from '../lib/useTabMemory.ts';
+import { projectOfTab } from '../lib/variables.ts';
+import { AuthEditor } from './AuthEditor.tsx';
 import { Autocomplete } from './Autocomplete.tsx';
 import { CodeEditor } from './CodeEditor.tsx';
 import { FileField } from './FileField.tsx';
@@ -51,23 +55,22 @@ export function UrlBar({
           onValueChange={(value) => edit({ method: value.toUpperCase() })}
           suggestions={methods}
           showAll
-          className={`${inputStyle} h-8 w-24 shrink-0 rounded-r-none border-r-0 font-semibold ${methodColor(method)}`}
+          boxClassName="w-24 shrink-0"
+          className={`${inputStyle} h-8 rounded-r-none border-r-0 font-semibold ${methodColor(method)}`}
         />
-        <input
+        <Autocomplete
           aria-label="URL"
           placeholder="Enter a URL, such as localhost:3000/users/:id"
           value={url}
-          onChange={(event) => {
-            const next = event.target.value;
+          onValueChange={(next) => {
             edit({
               url: next,
               params: paramsFromUrl(next, params),
               pathVariables: pathVariablesFromUrl(next, pathVariables),
             });
           }}
-          spellCheck={false}
-          autoComplete="off"
-          className={`${inputStyle} h-8 flex-1 rounded-l-none font-mono text-xs`}
+          boxClassName="flex-1"
+          className={`${inputStyle} h-8 rounded-l-none font-mono text-xs`}
         />
       </div>
       {isSending ? (
@@ -90,12 +93,21 @@ export function UrlBar({
   );
 }
 
-export function RequestEditor({ tabId, content }: { tabId: string; content: RequestContent }) {
+export function RequestEditor({
+  tab,
+  record,
+  content,
+}: {
+  tab: Tab;
+  record: RequestRecord | undefined;
+  content: RequestContent;
+}) {
+  const tabId = tab.id;
   const [pane, setPane] = useTabMemory(
     `${tabId}:pane`,
     content.body.type === 'none' ? 'params' : 'body',
   );
-  const { url, params, pathVariables, headers, body } = content;
+  const { url, params, pathVariables, headers, body, auth } = content;
   const edit: Edit = (changes) => editRequest(tabId, changes);
   const count = (used: number) => (used > 0 ? ` (${used})` : '');
   const enabled = (rows: readonly { enabled: boolean }[]) =>
@@ -109,6 +121,9 @@ export function RequestEditor({ tabId, content }: { tabId: string; content: Requ
       >
         <Tabs.Trigger value="params" className={tabStyle}>
           Params{count(enabled(params) + pathVariables.length)}
+        </Tabs.Trigger>
+        <Tabs.Trigger value="auth" className={tabStyle}>
+          Auth{auth.type === 'inherit' ? '' : ' •'}
         </Tabs.Trigger>
         <Tabs.Trigger value="headers" className={tabStyle}>
           Headers{count(enabled(headers))}
@@ -132,6 +147,15 @@ export function RequestEditor({ tabId, content }: { tabId: string; content: Requ
           onChange={(rows) => edit({ params: rows, url: urlWithParams(url, rows) })}
         />
         {pathVariables.length > 0 && <PathVariables content={content} edit={edit} />}
+      </Tabs.Content>
+      <Tabs.Content value="auth" className="min-h-0 flex-1 overflow-y-auto p-4">
+        <AuthEditor
+          auth={auth}
+          saved={record?.auth}
+          onChange={(next) => edit({ auth: next })}
+          place={{ projectId: projectOfTab(tab), folderId: record?.folderId ?? null }}
+          verifyTls={content.settings.verifyTls}
+        />
       </Tabs.Content>
       <Tabs.Content value="headers" className="min-h-0 flex-1 overflow-y-auto pb-4">
         <KeyValueTable
@@ -182,11 +206,11 @@ function PathVariables({ content, edit }: { content: RequestContent; edit: Edit 
             <tr key={key} className="border-y border-line">
               <th className="w-1/4 truncate px-2 text-left font-normal">:{key}</th>
               <td className="border-x border-line">
-                <input
+                <Autocomplete
                   aria-label={`Value of ${key}`}
                   placeholder="Value"
                   value={value}
-                  onChange={(event) => change(key, { value: event.target.value })}
+                  onValueChange={(next) => change(key, { value: next })}
                   className={field}
                 />
               </td>
@@ -338,6 +362,7 @@ function BodyFields({ body, onChange }: { body: Body; onChange: (body: Body) => 
         <CodeEditor
           label="Request body"
           value={body.text}
+          marksVariables
           language={rawLanguages.find(([id]) => id === body.language)?.[2] ?? 'plaintext'}
           onChange={(text) => onChange({ ...body, text })}
         />
@@ -359,12 +384,14 @@ function BodyFields({ body, onChange }: { body: Body; onChange: (body: Body) => 
             label="GraphQL query"
             placeholder="Query"
             value={body.query}
+            marksVariables
             language="graphql"
             onChange={(query) => onChange({ ...body, query })}
           />
           <CodeEditor
             label="GraphQL variables"
             placeholder="Variables, as JSON"
+            marksVariables
             value={body.variables}
             language="json"
             onChange={(variables) => onChange({ ...body, variables })}

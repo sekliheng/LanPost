@@ -5,6 +5,7 @@ import { api, messageOf, unwrap } from '../lib/api.ts';
 import { activeWorkspace, getReady, useReady } from '../stores/data.ts';
 import { getTab, tabContent } from '../stores/tabs.ts';
 import { closeDialog, useUi, type OpenDialog } from '../stores/ui.ts';
+import { CookieDialog } from './CookiesPage.tsx';
 import { CommandPalette } from './CommandPalette.tsx';
 import { Button, inputStyle, Modal } from './ui.tsx';
 
@@ -37,6 +38,8 @@ export function Dialogs() {
       return <SaveRequestDialog {...dialog} />;
     case 'close-tab':
       return <CloseTabDialog tabId={dialog.tabId} />;
+    case 'cookie':
+      return <CookieDialog {...dialog} />;
     case 'palette':
       return <CommandPalette />;
   }
@@ -130,7 +133,9 @@ function suggestName(tabId: string): string {
 
 function SaveRequestDialog({ tabId, then }: Props<'save-request'>) {
   const [places] = useState(listPlaces);
-  const [placeId, setPlaceId] = useState(places[0]?.id ?? NEW_PROJECT);
+  const [placeId, setPlaceId] = useState(
+    () => (places.find((p) => p.id === getTab(tabId)?.projectId) ?? places[0])?.id ?? NEW_PROJECT,
+  );
   const [projectName, setProjectName] = useState('My project');
 
   const { field, message, isBusy, onSubmit } = useNameForm(suggestName(tabId), async (name) => {

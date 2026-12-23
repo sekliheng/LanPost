@@ -8,7 +8,7 @@ import { Button, methodColor, statusColor } from './ui.tsx';
 
 export function ExampleTab({ id }: { id: string }) {
   const example = useReady((s) => s.examples.get(id));
-  const requestName = useReady((s) => s.requests.get(example?.requestId ?? '')?.name);
+  const parent = useReady((s) => s.requests.get(example?.requestId ?? ''));
   const [body, setBody] = useState<Uint8Array>();
   const [error, setError] = useState<string>();
 
@@ -26,12 +26,14 @@ export function ExampleTab({ id }: { id: string }) {
         <div className="min-w-0 flex-1">
           <h1 className="truncate text-sm font-semibold">{example.name}</h1>
           <p className="truncate text-xs text-muted select-text">
-            Example of {requestName}:{' '}
+            Example of {parent?.name}:{' '}
             <span className={`font-semibold ${methodColor(request.method)}`}>{request.method}</span>{' '}
             {request.url}
           </p>
         </div>
-        <Button onClick={() => openUnsaved(request)}>Open request in new tab</Button>
+        <Button onClick={() => openUnsaved(request, parent?.projectId)}>
+          Open request in new tab
+        </Button>
       </div>
       <div className="min-h-0 flex-1">
         {error && (

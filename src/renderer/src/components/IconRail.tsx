@@ -1,4 +1,4 @@
-import { FolderTree, History, Settings, type LucideIcon } from 'lucide-react';
+import { Braces, FolderTree, History, Settings, type LucideIcon } from 'lucide-react';
 import { openSettings } from '../lib/actions.ts';
 import { useTabs } from '../stores/tabs.ts';
 import { useUi } from '../stores/ui.ts';
@@ -16,6 +16,12 @@ export function IconRail() {
         label="Projects"
         active={view === 'projects'}
         onClick={() => useUi.setState({ sidebarView: 'projects' })}
+      />
+      <RailButton
+        icon={Braces}
+        label="Environments"
+        active={view === 'environments'}
+        onClick={() => useUi.setState({ sidebarView: 'environments' })}
       />
       <RailButton
         icon={History}

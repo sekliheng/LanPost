@@ -32,6 +32,7 @@ export const newTab = (tab: Partial<Tab>): Tab => ({
   id: crypto.randomUUID(),
   kind: 'request',
   recordId: null,
+  projectId: null,
   draft: null,
   draftBaseRevision: null,
   ...tab,
@@ -46,9 +47,9 @@ export function openTab(tab: Tab): void {
   const same = useTabs
     .getState()
     .tabs.find((t) => t.kind === tab.kind && t.recordId === tab.recordId && t.recordId !== null);
-  const settings =
-    tab.kind === 'settings' && useTabs.getState().tabs.find((t) => t.kind === tab.kind);
-  const open = same ?? settings;
+  const isSingle = tab.recordId === null && tab.kind !== 'request';
+  const single = isSingle && useTabs.getState().tabs.find((t) => t.kind === tab.kind);
+  const open = same ?? single;
   if (open) activateTab(open.id);
   else useTabs.setState(({ tabs }) => ({ tabs: [...tabs, tab], activeTabId: tab.id }));
 }

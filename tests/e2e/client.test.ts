@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import type { ElectronApplication, Page } from '@playwright/test';
 import { chooseFromMenu, enterName, expect, modifier, sidebar, test } from './launch.ts';
 
-const url = (page: Page) => page.getByRole('textbox', { name: 'URL' });
+const url = (page: Page) => page.getByRole('combobox', { name: 'URL' });
 const send = (page: Page) => page.getByRole('button', { name: 'Send', exact: true }).click();
 const responseBody = (page: Page) => page.locator('#response .monaco-editor .view-lines');
 
@@ -60,7 +60,7 @@ test('creates, sends and saves a request, and keeps drafts after a restart', asy
   // The URL and the tables follow each other.
   await url(page).fill(`${address}/users/:id?page=2`);
   await expect(page.getByRole('combobox', { name: 'param 1 name' })).toHaveValue('page');
-  await page.getByRole('textbox', { name: 'Value of id' }).fill('42');
+  await page.getByRole('combobox', { name: 'Value of id' }).fill('42');
   await page.getByRole('combobox', { name: 'New param name' }).fill('sort');
   await page.getByRole('combobox', { name: 'param 2 value' }).fill('name');
   await expect(url(page)).toHaveValue(`${address}/users/:id?page=2&sort=name`);
