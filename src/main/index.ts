@@ -27,6 +27,7 @@ import { installMenu } from './menu.ts';
 import { profileFolder, readProfile } from './profile.ts';
 import { lockDownWebContents, registerUiScheme, serveUi } from './security.ts';
 import { createServices } from './services/index.ts';
+import { leave } from './quit.ts';
 import { checkForUpdates } from './updates.ts';
 import { createWindow } from './window.ts';
 
@@ -127,11 +128,10 @@ function run(profile: string, isInBackground: boolean): void {
     event.preventDefault();
     if (isLeaving) return;
     isLeaving = true;
-    const limit = new Promise((resolve) => setTimeout(resolve, 2_000));
-    void Promise.race([Promise.all([lan.stop(), connections.stopAll()]), limit]).finally(() => {
-      bodies.clear();
-      db.close();
-      app.exit();
+    void leave({
+      goodbye: () => Promise.all([lan.stop(), connections.stopAll()]),
+      cleanUps: [() => bodies.clear(), () => db.close()],
+      exit: () => app.exit(),
     });
   });
 

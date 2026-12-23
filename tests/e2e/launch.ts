@@ -1,4 +1,5 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -24,6 +25,30 @@ type Serve = (handler: http.RequestListener) => Promise<string>;
 export const sidebar = (page: Page) => page.getByRole('navigation', { name: 'Projects' });
 export const modifier = process.platform === 'darwin' ? 'Meta' : 'Control';
 
+const CLOSE_LIMIT_MS = 15_000;
+
+/** Quits the app. If it hangs, says so and keeps what it was doing, instead of only timing out. */
+async function close(app: ElectronApplication, resultsFolder: string): Promise<void> {
+  const program = app.process();
+  let isStuck = false;
+  const timer = setTimeout(() => {
+    isStuck = true;
+    if (process.platform === 'darwin') {
+      mkdirSync(resultsFolder, { recursive: true });
+      const file = join(resultsFolder, `stuck-${program.pid}.txt`);
+      try {
+        execFileSync('sample', [String(program.pid), '1', '-file', file], { stdio: 'ignore' });
+      } catch (error) {
+        console.error('Could not look at the stuck app', error);
+      }
+    }
+    program.kill('SIGKILL');
+  }, CLOSE_LIMIT_MS);
+  await app.close();
+  clearTimeout(timer);
+  expect(isStuck, 'The app did not quit by itself').toBe(false);
+}
+
 /* eslint-disable no-empty-pattern -- Playwright requires this form. */
 export const test = base.extend<{ folder: string; launch: Launch; serve: Serve }>({
   folder: async ({}, use) => {
@@ -31,7 +56,7 @@ export const test = base.extend<{ folder: string; launch: Launch; serve: Serve }
     await use(folder);
     rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   },
-  launch: async ({ folder }, use) => {
+  launch: async ({ folder }, use, testInfo) => {
     const running = new Set<ElectronApplication>();
     const errors: string[] = [];
     await use(async (profile = 'default', name = 'Ann') => {
@@ -59,7 +84,7 @@ export const test = base.extend<{ folder: string; launch: Launch; serve: Serve }
       await expect(sidebar(page)).toBeVisible();
       return { app, page };
     });
-    for (const app of running) await app.close();
+    for (const app of [...running]) await close(app, testInfo.outputDir);
     expect(errors, 'Errors in the page').toEqual([]);
   },
   /** Starts a local server and returns its address. */
