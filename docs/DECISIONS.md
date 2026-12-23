@@ -191,7 +191,7 @@ The plan is in `docs/PLAN-REALTIME.md`.
 
 ## Name and look
 
-138. **The app is called TreePost, and was LanPost until 0.3.0.** Only what people see changed. The app ID, data folder, keychain entry, network service, backup format, generated MQTT client IDs and the repository keep the old name, so data, permissions, broker sessions and sharing with 0.2.0 and 0.3.0 go on working.
+138. **The app is called TreePost, and was LanPost until 0.3.0.** Only what people see changed. The app ID, data folder, keychain entry, network service, backup format and generated MQTT client IDs keep the old name, so data, permissions, broker sessions and sharing with 0.2.0 and 0.3.0 go on working. The repository was renamed too. GitHub forwards its old address, which older versions use to look for updates, so no other repository may take that name.
 139. **The logo files are in `src/shared/assets`,** because both the window and the exported docs use them. The window shows them only through `Logo.tsx`. App icons are in `build`. The icon rail has no logo, since it would move the buttons.
 140. **Colors have one list, `src/shared/colors.ts`,** because the editors, the window background, the exported docs and the sign-in page cannot read the window's CSS. `index.css` holds the same values, and a test compares the two, checks contrast and finds raw colors elsewhere. Tailwind's own colors are switched off.
 141. **Errors and the brand share a red, so an error always has an icon and words.** Variables are marked in blue for the same reason. Teal marks all three real-time types; their letters tell them apart.

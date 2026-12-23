@@ -1,6 +1,6 @@
 # TreePost
 
-Local-first desktop API client (macOS, Windows, Linux) with direct computer-to-computer sharing on the local network. No cloud, account, login or telemetry. It was called LanPost until 0.3.0; the repository, app ID and data folder still are.
+Local-first desktop API client (macOS, Windows, Linux) with direct computer-to-computer sharing on the local network. No cloud, account, login or telemetry. It was called LanPost until 0.3.0; the app ID and data folder still are.
 
 - Phases and progress: `docs/PLAN.md`
 - Choices and reasons: `docs/DECISIONS.md`

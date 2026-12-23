@@ -29,7 +29,7 @@ test('looks for updates when asked, and opens the download page', async ({ launc
   await button('Open the download page').click();
   await expect
     .poll(() => app.evaluate(() => (globalThis as { opened?: string }).opened))
-    .toBe('https://github.com/sekliheng/LanPost/releases/tag/v99.0.0');
+    .toBe('https://github.com/sekliheng/TreePost/releases/tag/v99.0.0');
 
   version = '0.0.1';
   await button('Check for updates').click();

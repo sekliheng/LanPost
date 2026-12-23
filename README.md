@@ -7,9 +7,7 @@
 
 An API client for HTTP, WebSocket, Socket.IO and MQTT, for macOS, Windows and Linux, that keeps everything on your computer. No account, no cloud, no telemetry. People on the same local network can share projects directly, from computer to computer, and see each other's changes live.
 
-TreePost was called LanPost before. The address of this page still is.
-
-- [Download](https://github.com/sekliheng/LanPost/releases/latest) for macOS, Windows or Linux
+- [Download](https://github.com/sekliheng/TreePost/releases/latest) for macOS, Windows or Linux
 - [User guide](docs/USER_GUIDE.md): installing, first request, sharing, problems
 - [Scripting](docs/SCRIPTING.md): what scripts and tests can do
 - [Building and signing installers](docs/RELEASING.md)
@@ -29,4 +27,4 @@ npm run dev
 
 - [Sek Liheng](https://github.com/sekliheng): creator and maintainer
 
-Found a bug or have an idea? [Open an issue](https://github.com/sekliheng/LanPost/issues). Pull requests are welcome: `npm run typecheck`, `npm run lint`, `npm test` and `npm run test:e2e` should pass.
+Found a bug or have an idea? [Open an issue](https://github.com/sekliheng/TreePost/issues). Pull requests are welcome: `npm run typecheck`, `npm run lint`, `npm test` and `npm run test:e2e` should pass.

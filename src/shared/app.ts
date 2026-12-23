@@ -21,4 +21,4 @@ export const UI_ORIGIN = `${UI_SCHEME}://app`;
 export const BACKUP_FORMAT = 'lanpost-project-backup';
 
 /** Where releases are published. Only contacted when someone checks for updates. */
-export const REPOSITORY = 'sekliheng/LanPost';
+export const REPOSITORY = 'sekliheng/TreePost';

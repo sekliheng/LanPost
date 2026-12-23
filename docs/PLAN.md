@@ -1,4 +1,4 @@
-# LanPost plan
+# TreePost plan
 
 Status: **phases 1 to 3 done, except that CI has not run yet.** Waiting for approval to start phase 4.
 

@@ -64,6 +64,6 @@ it('explains that GitHub cannot be reached', async () => {
 });
 
 it('uses the pages of this project', () => {
-  expect(LATEST_RELEASE).toBe('https://api.github.com/repos/sekliheng/LanPost/releases/latest');
-  expect(releasePage('0.3.0')).toBe('https://github.com/sekliheng/LanPost/releases/tag/v0.3.0');
+  expect(LATEST_RELEASE).toBe('https://api.github.com/repos/sekliheng/TreePost/releases/latest');
+  expect(releasePage('0.3.0')).toBe('https://github.com/sekliheng/TreePost/releases/tag/v0.3.0');
 });
