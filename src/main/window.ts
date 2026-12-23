@@ -53,8 +53,9 @@ export function createWindow(settings: SettingsService, isInBackground: boolean)
   // This would also show the window.
   if (saved?.maximized && !isInBackground) window.maximize();
   window.once('ready-to-show', () => {
-    // Tests work with a window that nobody sees.
+    // Tests work with a window that nobody sees. Windows hardly draws one that is hidden.
     if (!isInBackground) window.show();
+    else if (process.platform === 'win32') window.showInactive();
   });
 
   // Seen for a moment while the window grows.
