@@ -18,6 +18,7 @@ const commands: [Command, string][] = [
   ['toggle-console', 'Show or hide console'],
   ['toggle-layout', 'Move response beside or below'],
   ['open-cookies', 'Open cookies'],
+  ['open-network', 'Open network'],
   ['open-settings', 'Open settings'],
 ];
 

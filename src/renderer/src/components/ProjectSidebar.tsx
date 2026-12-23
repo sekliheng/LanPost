@@ -8,6 +8,8 @@ import {
   MoreHorizontal,
   Plus,
   Search,
+  Users,
+  WifiOff,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Tree, type NodeApi, type NodeRendererProps, type TreeApi } from 'react-arborist';
@@ -20,18 +22,22 @@ import {
   deleteItem,
   deleteWorkspace,
   duplicateItem,
+  leaveProject,
   moveItem,
   openPage,
   openRecord,
+  openShare,
   renameItem,
   renameWorkspace,
   switchWorkspace,
 } from '../lib/actions.ts';
-import { buildTree, canDrop, type TreeItem } from '../lib/tree.ts';
+import { hostInfo } from '../lib/sharing.ts';
+import { buildTree, canDrop, SHARED_GROUP, type TreeItem } from '../lib/tree.ts';
 import { useSize } from '../lib/useSize.ts';
 import { activeWorkspace, inOrder, useReady } from '../stores/data.ts';
 import { useTabs } from '../stores/tabs.ts';
 import { useUi } from '../stores/ui.ts';
+import { Viewers } from './People.tsx';
 import {
   Button,
   IconButton,
@@ -43,7 +49,11 @@ import {
   type MenuEntry,
 } from './ui.tsx';
 
-const refOf = ({ type, id }: TreeItem): RecordRef => ({ type, id });
+const refOf = ({ type, id }: TreeItem): RecordRef | undefined =>
+  type === 'group' ? undefined : { type, id };
+
+/** What may be changed here: nothing in a project of someone else. */
+const ownRef = (item: TreeItem) => (item.hostPeerId === null ? refOf(item) : undefined);
 
 /** macOS has no key for this, so the event is made here. */
 function openMenuAt(element: Element): void {
@@ -55,16 +65,27 @@ function openMenuAt(element: Element): void {
 
 /** Moves an item one place up or down among its neighbours. */
 function shiftItem(node: NodeApi<TreeItem>, step: -1 | 1): void {
-  const siblings = node.parent?.children ?? [];
+  const item = ownRef(node.data);
+  const siblings = (node.parent?.children ?? []).filter(({ data }) => data.type !== 'group');
   const index = siblings.findIndex((sibling) => sibling.id === node.id);
-  if (!siblings[index + step]) return;
-  const parent = node.parent && !node.parent.isRoot ? refOf(node.parent.data) : null;
+  if (!item || !siblings[index + step]) return;
+  const parent = node.parent && !node.parent.isRoot ? (refOf(node.parent.data) ?? null) : null;
   const before = siblings[step === 1 ? index + 2 : index - 1];
-  moveItem(refOf(node.data), parent, before?.id ?? null);
+  moveItem(item, parent, before?.id ?? null);
 }
 
-function entriesFor(item: TreeItem): MenuEntry[] {
+function entriesFor(item: TreeItem, sharedIds: ReadonlySet<string>): MenuEntry[] {
   const ref = refOf(item);
+  if (!ref) return [];
+  if (item.hostPeerId !== null) {
+    if (item.type === 'folder') return [{ label: 'Auth', run: () => openPage('folder', item.id) }];
+    if (item.type !== 'project') return [{ label: 'Open', run: () => openRecord(ref) }];
+    return [
+      { label: 'Auth and variables', run: () => openPage('project', item.id) },
+      'line',
+      { label: 'Leave project…', danger: true, run: () => leaveProject(item.id) },
+    ];
+  }
   const isParent = item.type === 'project' || item.type === 'folder';
   return [
     ...(isParent
@@ -80,13 +101,22 @@ function entriesFor(item: TreeItem): MenuEntry[] {
       : ([{ label: 'Open', run: () => openRecord(ref) }, 'line'] satisfies MenuEntry[])),
     { label: 'Rename…', run: () => renameItem(ref, item.name) },
     { label: 'Duplicate', run: () => duplicateItem(ref) },
+    ...(item.type === 'project'
+      ? ([
+          'line',
+          {
+            label: sharedIds.has(item.id) ? 'Sharing…' : 'Share on local network…',
+            run: () => openShare(item.id),
+          },
+        ] satisfies MenuEntry[])
+      : []),
     'line',
     { label: 'Delete', danger: true, run: () => deleteItem(ref, item.name) },
   ];
 }
 
 /** Which folders are open, kept while the sidebar shows something else. */
-const openFolders: Record<string, boolean> = {};
+const openFolders: Record<string, boolean> = { [SHARED_GROUP]: true };
 
 export function ProjectSidebar() {
   const { projects, folders, requests, examples } = useReady((s) => s);
@@ -101,6 +131,7 @@ export function ProjectSidebar() {
     [projects, folders, requests, examples, workspaceId],
   );
 
+  const sharedIds = useSharedIds();
   const revealed = useUi((s) => s.revealed);
   useEffect(() => {
     if (!revealed) return;
@@ -108,6 +139,7 @@ export function ProjectSidebar() {
     const item = folder ?? requests.get(revealed);
     if (!item) return;
     let parent = folder ? folder.parentId : requests.get(revealed)?.folderId;
+    tree.current?.open(SHARED_GROUP);
     tree.current?.open(item.projectId);
     while (parent) {
       tree.current?.open(parent);
@@ -141,7 +173,7 @@ export function ProjectSidebar() {
           <Button onClick={createProject}>Create a project</Button>
         </div>
       ) : (
-        <RightClickMenu entries={menuItem ? entriesFor(menuItem) : []}>
+        <RightClickMenu entries={menuItem ? entriesFor(menuItem, sharedIds) : []}>
           <div
             ref={treeRef}
             className="min-h-0 flex-1"
@@ -150,8 +182,10 @@ export function ProjectSidebar() {
               const row = (event.target as Element).querySelector(':scope > [data-item-id]');
               const node = row && tree.current?.get(row.getAttribute('data-item-id'));
               if (!node) return;
-              if (event.key === 'F2') renameItem(refOf(node.data), node.data.name);
-              else if (event.key === 'F10' && event.shiftKey) openMenuAt(event.target as Element);
+              const own = ownRef(node.data);
+              if (event.key === 'F2') {
+                if (own) renameItem(own, node.data.name);
+              } else if (event.key === 'F10' && event.shiftKey) openMenuAt(event.target as Element);
               else if (event.altKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
                 shiftItem(node, event.key === 'ArrowUp' ? -1 : 1);
               } else return;
@@ -164,7 +198,7 @@ export function ProjectSidebar() {
               const node = row
                 ? tree.current?.get(row.getAttribute('data-item-id'))
                 : event.button !== 2 && tree.current?.focusedNode;
-              if (node) setMenuItem(node.data);
+              if (node && node.data.type !== 'group') setMenuItem(node.data);
               else event.preventDefault();
             }}
           >
@@ -185,26 +219,33 @@ export function ProjectSidebar() {
               {...(activeRecordId ? { selection: activeRecordId } : {})}
               searchTerm={search.trim()}
               searchMatch={(node, term) => matches(node.data, term, requests.get(node.id)?.url)}
-              disableDrag={search.trim() !== ''}
+              disableDrag={(item) => search.trim() !== '' || !ownRef(item)}
               disableDrop={({ parentNode, dragNodes }) => {
                 const parent = parentNode.isRoot ? null : parentNode.data;
                 return dragNodes.some((node) => !canDrop(node.data, parent));
               }}
               onMove={({ dragNodes, parentNode, index }) => {
                 const [dragged] = dragNodes;
-                if (!dragged) return;
+                const item = dragged && ownRef(dragged.data);
+                if (!item) return;
                 const siblings = parentNode ? parentNode.data.children : items;
                 // The index counts the dragged item itself if it is already in this list.
                 const next = siblings?.slice(index).find((child) => child.id !== dragged.id);
                 moveItem(
-                  refOf(dragged.data),
-                  parentNode ? refOf(parentNode.data) : null,
-                  next?.id ?? null,
+                  item,
+                  parentNode ? (refOf(parentNode.data) ?? null) : null,
+                  next && next.type !== 'group' ? next.id : null,
                 );
               }}
-              onActivate={(node) => openRecord(refOf(node.data))}
+              onActivate={(node) => {
+                const item = refOf(node.data);
+                if (item) openRecord(item);
+              }}
               onDelete={({ nodes }) => {
-                for (const { data } of nodes) deleteItem(refOf(data), data.name);
+                for (const { data } of nodes) {
+                  const item = ownRef(data);
+                  if (item) deleteItem(item, data.name);
+                }
               }}
             >
               {Row}
@@ -217,10 +258,14 @@ export function ProjectSidebar() {
 }
 
 const matches = (item: TreeItem, term: string, url = '') =>
+  item.type !== 'group' &&
   `${item.name} ${item.badge} ${url}`.toLowerCase().includes(term.toLowerCase());
 
 function Row({ node, style, dragHandle }: NodeRendererProps<TreeItem>) {
-  const { type, name, badge, children } = node.data;
+  const { type, name, badge, children, projectId, hostPeerId } = node.data;
+  const sharedIds = useSharedIds();
+  const lan = useReady((s) => s.lan);
+  const host = type === 'project' && hostPeerId ? hostInfo(lan, hostPeerId) : undefined;
   const isOpenInTab = useTabs(
     (s) => s.tabs.find((t) => t.id === s.activeTabId)?.recordId === node.id,
   );
@@ -246,6 +291,7 @@ function Row({ node, style, dragHandle }: NodeRendererProps<TreeItem>) {
       >
         {children && children.length > 0 && <Arrow size={13} />}
       </span>
+      {type === 'group' && <Users size={14} className="shrink-0 text-muted" />}
       {type === 'project' && <Library size={14} className="shrink-0 text-accent" />}
       {type === 'folder' && <FolderIcon size={14} className="shrink-0 text-muted" />}
       {type === 'request' && (
@@ -263,25 +309,49 @@ function Row({ node, style, dragHandle }: NodeRendererProps<TreeItem>) {
       <span className={`min-w-0 flex-1 truncate ${type === 'project' ? 'font-medium' : ''}`}>
         {name}
       </span>
+      <Viewers projectId={projectId} itemId={node.id} />
+      {host && (
+        <span
+          title={host.isOnline ? `Shared by ${host.name}` : `${host.name} is offline`}
+          className="flex max-w-24 shrink-0 items-center gap-1 text-xs text-muted"
+        >
+          {!host.isOnline && <WifiOff size={11} aria-hidden className="shrink-0" />}
+          <span className="truncate">{host.name}</span>
+          {!host.isOnline && <span className="sr-only">, offline</span>}
+        </span>
+      )}
+      {type === 'project' && sharedIds.has(node.id) && (
+        <span title="Shared on the local network" className="shrink-0 text-muted">
+          <Users size={12} aria-hidden />
+          <span className="sr-only">, shared</span>
+        </span>
+      )}
       {/* For the mouse. By keyboard, Shift+F10 opens the same menu. */}
-      <span
-        aria-hidden
-        className="opacity-0 group-hover:opacity-100 has-data-[state=open]:opacity-100"
-        onClick={(event) => event.stopPropagation()}
-      >
-        <Menu entries={entriesFor(node.data)}>
-          <button
-            type="button"
-            tabIndex={-1}
-            aria-label={`Actions for ${name}`}
-            className="flex size-5 items-center justify-center rounded text-muted hover:text-ink"
-          >
-            <MoreHorizontal size={14} />
-          </button>
-        </Menu>
-      </span>
+      {type !== 'group' && (
+        <span
+          aria-hidden
+          className="opacity-0 group-hover:opacity-100 has-data-[state=open]:opacity-100"
+          onClick={(event) => event.stopPropagation()}
+        >
+          <Menu entries={entriesFor(node.data, sharedIds)}>
+            <button
+              type="button"
+              tabIndex={-1}
+              aria-label={`Actions for ${name}`}
+              className="flex size-5 items-center justify-center rounded text-muted hover:text-ink"
+            >
+              <MoreHorizontal size={14} />
+            </button>
+          </Menu>
+        </span>
+      )}
     </div>
   );
+}
+
+function useSharedIds(): ReadonlySet<string> {
+  const shares = useReady((s) => s.lan.shares);
+  return useMemo(() => new Set(shares.map(({ projectId }) => projectId)), [shares]);
 }
 
 function WorkspaceSwitcher() {

@@ -17,6 +17,7 @@ export function EnvironmentPicker() {
   const list = inOrder([...ready.environments.values()].filter((e) => e.projectId === projectId));
   const chosen = list.find((e) => e.id === ready.settings.activeEnvironments[projectId ?? '']);
   const project = ready.projects.get(projectId ?? '');
+  const isReadOnly = (project?.hostPeerId ?? null) !== null;
   const forProject: MenuEntry[] = projectId
     ? [
         {
@@ -31,9 +32,16 @@ export function EnvironmentPicker() {
         })),
         'line',
         ...(chosen
-          ? [{ label: `Edit “${chosen.name}”`, run: () => openPage('environment', chosen.id) }]
+          ? [
+              {
+                label: `${isReadOnly ? 'View' : 'Edit'} “${chosen.name}”`,
+                run: () => openPage('environment', chosen.id),
+              },
+            ]
           : []),
-        { label: 'New environment…', run: () => createEnvironment(projectId) },
+        ...(isReadOnly
+          ? []
+          : [{ label: 'New environment…', run: () => createEnvironment(projectId) }]),
         { label: 'Project variables', run: () => openPage('project', projectId) },
       ]
     : [];

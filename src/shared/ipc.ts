@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { authSchema, oauth2Schema, oauthStatusSchema } from './auth.ts';
 import { cookieKeySchema, cookieSchema } from './cookies.ts';
 import { sendResultSchema } from './http.ts';
+import { deviceNameSchema, inviteSchema, lanStateSchema } from './lan.ts';
 import { historyDetailSchema, historyEntrySchema } from './history.ts';
 import {
   environmentSchema,
@@ -26,9 +27,20 @@ const nothing = z.undefined();
 const noAnswer = z.void();
 const byId = z.strictObject({ id: z.uuid() });
 const byWorkspace = z.strictObject({ workspaceId: z.uuid() });
+const byProject = z.strictObject({ projectId: z.uuid() });
+const byPeer = z.strictObject({ peerId: z.uuid() });
+const byProjectAndPeer = z.strictObject({ projectId: z.uuid(), peerId: z.uuid() });
 const place = { projectId: z.uuid(), folderId: z.uuid().nullable() };
 
 const oauthInput = { auth: oauth2Schema, projectId: z.uuid().nullable() };
+
+export const foundSecretSchema = z.object({
+  item: recordRefSchema,
+  name: z.string(),
+  /** For example: Header “Authorization”. Never the value. */
+  places: z.array(z.string()),
+});
+export type FoundSecret = z.infer<typeof foundSecretSchema>;
 
 export const appInfoSchema = z.object({
   version: z.string(),
@@ -99,6 +111,9 @@ export const ipcContract = {
     input: z.strictObject({ secretId: z.uuid() }),
     output: z.string().nullable(),
   },
+
+  /** Which of these passwords and tokens this computer has. */
+  'secrets:known': { input: z.array(z.uuid()).max(100), output: z.array(z.uuid()) },
 
   'environments:create': {
     input: z.strictObject({ projectId: z.uuid(), name: recordNameSchema }),
@@ -223,6 +238,52 @@ export const ipcContract = {
   /** Which of these files this computer has a location for. */
   'files:known': { input: z.array(z.uuid()), output: z.array(z.uuid()) },
 
+  'clipboard:write': {
+    input: z.strictObject({ text: z.string().max(10_000) }),
+    output: noAnswer,
+  },
+
+  'lan:get': { input: nothing, output: lanStateSchema },
+  'lan:setName': { input: z.strictObject({ name: deviceNameSchema }), output: noAnswer },
+  /** Makes a new key. Everyone has to pair with this device again. */
+  'lan:resetIdentity': { input: nothing, output: noAnswer },
+  /** Suggests a project to people who ask to join. */
+  'lan:offer': { input: byProject, output: noAnswer },
+  'lan:invite': { input: byProject, output: inviteSchema },
+  'lan:stopSharing': { input: byProject, output: noAnswer },
+  'lan:grant': { input: byProjectAndPeer, output: noAnswer },
+  'lan:revoke': { input: byProjectAndPeer, output: noAnswer },
+  'lan:forgetPeer': { input: byPeer, output: noAnswer },
+  /** Null declines. */
+  'lan:answer': {
+    input: z.strictObject({ requestId: z.uuid(), projectIds: z.array(z.uuid()).nullable() }),
+    output: noAnswer,
+  },
+  /** How it goes on is told by `lan` events. */
+  'lan:join': {
+    input: z.strictObject({
+      workspaceId: z.uuid(),
+      target: z.discriminatedUnion('kind', [
+        z.strictObject({ kind: z.literal('code'), code: z.string().max(1_000) }),
+        z.strictObject({ kind: z.literal('address'), address: z.string().max(300) }),
+        z.strictObject({ kind: z.literal('nearby'), deviceId: z.uuid() }),
+      ]),
+    }),
+    output: noAnswer,
+  },
+  'lan:confirmJoin': { input: nothing, output: noAnswer },
+  'lan:cancelJoin': { input: nothing, output: noAnswer },
+  'lan:reconnect': { input: byPeer, output: noAnswer },
+  'lan:leave': { input: byProject, output: noAnswer },
+  'lan:viewing': {
+    input: z.strictObject({
+      item: z.strictObject({ projectId: z.uuid(), id: z.uuid() }).nullable(),
+    }),
+    output: noAnswer,
+  },
+  /** Likely secrets in a project that sharing would send. */
+  'lan:findSecrets': { input: byProject, output: z.array(foundSecretSchema) },
+
   'history:list': {
     input: z.strictObject({ workspaceId: z.uuid(), search: z.string().max(500) }),
     output: z.array(historyEntrySchema),
@@ -261,6 +322,7 @@ export const commandSchema = z.enum([
   'palette',
   'open-settings',
   'open-cookies',
+  'open-network',
   'toggle-console',
   'toggle-layout',
 ]);
@@ -274,6 +336,8 @@ export const appEventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('history'), workspaceId: z.uuid() }),
   z.object({ type: z.literal('localVariable'), variable: localVariableSchema }),
   z.object({ type: z.literal('cookies'), workspaceId: z.uuid() }),
+  z.object({ type: z.literal('lan'), state: lanStateSchema }),
+  z.object({ type: z.literal('notice'), tone: z.enum(['info', 'error']), message: z.string() }),
   z.object({ type: z.literal('command'), command: commandSchema }),
 ]);
 export type AppEvent = z.infer<typeof appEventSchema>;

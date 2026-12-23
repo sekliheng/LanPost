@@ -32,18 +32,20 @@ export function EnvironmentSidebar() {
             onOpen={() => openPage('globals')}
           />
         </ul>
-        {shown.map(({ id, name }) => {
+        {shown.map(({ id, name, hostPeerId }) => {
           const list = inOrder([...environments.values()].filter((e) => e.projectId === id));
           return (
             <section key={id} aria-label={name} className="mt-3">
               <div className="flex items-center justify-between pr-1">
                 <h3 className="min-w-0 truncate px-2 text-xs text-muted">{name}</h3>
-                <IconButton
-                  label={`New environment in ${name}`}
-                  onClick={() => createEnvironment(id)}
-                >
-                  <Plus size={14} />
-                </IconButton>
+                {hostPeerId === null && (
+                  <IconButton
+                    label={`New environment in ${name}`}
+                    onClick={() => createEnvironment(id)}
+                  >
+                    <Plus size={14} />
+                  </IconButton>
+                )}
               </div>
               <ul>
                 <Item
@@ -56,6 +58,7 @@ export function EnvironmentSidebar() {
                   <EnvironmentItem
                     key={environment.id}
                     environment={environment}
+                    isReadOnly={hostPeerId !== null}
                     isActive={active?.recordId === environment.id}
                   />
                 ))}
@@ -76,9 +79,11 @@ export function EnvironmentSidebar() {
 
 function EnvironmentItem({
   environment: { id, name, projectId },
+  isReadOnly,
   isActive,
 }: {
   environment: Environment;
+  isReadOnly: boolean;
   isActive: boolean;
 }) {
   const isChosen = useReady((s) => s.settings.activeEnvironments[projectId] === id);
@@ -87,11 +92,15 @@ function EnvironmentItem({
     isChosen
       ? { label: 'Stop using', run: () => chooseEnvironment(projectId, null) }
       : { label: 'Use this environment', run: () => chooseEnvironment(projectId, id) },
-    'line',
-    { label: 'Rename…', run: () => renameItem(ref, name) },
-    { label: 'Duplicate', run: () => duplicateItem(ref) },
-    'line',
-    { label: 'Delete', danger: true, run: () => deleteItem(ref, name) },
+    ...(isReadOnly
+      ? []
+      : ([
+          'line',
+          { label: 'Rename…', run: () => renameItem(ref, name) },
+          { label: 'Duplicate', run: () => duplicateItem(ref) },
+          'line',
+          { label: 'Delete', danger: true, run: () => deleteItem(ref, name) },
+        ] satisfies MenuEntry[])),
   ];
   return (
     <RightClickMenu entries={entries}>

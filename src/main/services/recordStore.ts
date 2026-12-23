@@ -90,6 +90,12 @@ export class RecordStore {
     return record;
   }
 
+  /** Finds a record, also a deleted one. */
+  find<T extends RecordMeta>(type: RecordType<T>, id: string): T | undefined {
+    const row = this.#db.prepare(`${this.#select(type)} WHERE id = ?`).get(id);
+    return row === undefined ? undefined : this.#read(type, row);
+  }
+
   create<T extends RecordMeta>(type: RecordType<T>, fields: Fields<T>, actor: Actor): T {
     const now = Date.now();
     const record = type.schema.parse({
@@ -102,6 +108,7 @@ export class RecordStore {
       deletedAt: null,
     });
     return this.transaction(() => {
+      this.#requireOwn(type, record);
       const columns = this.#columns(type);
       const names = columns.map(([, column]) => column).join(', ');
       const values = columns.map(([field]) => `@${field}`).join(', ');
@@ -146,6 +153,66 @@ export class RecordStore {
     });
   }
 
+  /** Stores someone else's record as it is. It is not our change, so it is not logged. */
+  putCopy<T extends RecordMeta>(type: RecordType<T>, copy: T): void {
+    this.transaction(() => {
+      const record = type.schema.parse(copy);
+      const before = this.find(type, record.id);
+      // Windows skip what looks older. This happens if the owner went back to a backup.
+      if (before && before.revision >= record.revision) this.#announceRemoval(type, before);
+      const columns = this.#columns(type);
+      const names = columns.map(([, column]) => column);
+      const updates = names.filter((name) => name !== 'id').map((n) => `${n} = excluded.${n}`);
+      this.#db
+        .prepare(
+          `INSERT INTO ${type.table} (${names.join(', ')})
+           VALUES (${columns.map(([field]) => `@${field}`).join(', ')})
+           ON CONFLICT (id) DO UPDATE SET ${updates.join(', ')}`,
+        )
+        .run(this.#stored(type, record));
+      this.#announce(type, record, before ? 'update' : 'create', 0);
+    });
+  }
+
+  /** Removes someone else's record completely. */
+  deleteCopy<T extends RecordMeta>(type: RecordType<T>, record: T): void {
+    this.transaction(() => {
+      this.#db.prepare(`DELETE FROM ${type.table} WHERE id = ?`).run(record.id);
+      this.#announceRemoval(type, record);
+    });
+  }
+
+  #announceRemoval<T extends RecordMeta>(type: RecordType<T>, record: T): void {
+    const gone = { ...record, revision: record.revision + 1, deletedAt: Date.now() };
+    this.#announce(type, gone, 'delete', 0);
+  }
+
+  #announce<T extends RecordMeta>(
+    recordType: RecordType<T>,
+    record: T,
+    operation: ChangeOperation,
+    seq: number,
+  ): void {
+    const change = { recordType: recordType.type, operation, seq, record };
+    this.#pending.push(change as unknown as RecordChange);
+  }
+
+  /** What others share with us can only be changed by its owner. */
+  #requireOwn<T extends RecordMeta>(type: RecordType<T>, record: T): void {
+    const projectId = type.projectId(record);
+    if (projectId === null) return;
+    const host = this.#db
+      .prepare('SELECT host_peer_id FROM projects WHERE id = ?')
+      .pluck()
+      .get(projectId) as string | null | undefined;
+    if (host) {
+      throw new AppError(
+        'not_allowed',
+        'This project is shared with you to view. Only its owner can change it.',
+      );
+    }
+  }
+
   #write<T extends RecordMeta>(
     type: RecordType<T>,
     record: T,
@@ -153,6 +220,8 @@ export class RecordStore {
     changedFields: string[],
     actor: Actor,
   ): T {
+    this.#requireOwn(type, this.get(type, record.id, true));
+    this.#requireOwn(type, record);
     const next: T = {
       ...record,
       updatedAt: Date.now(),
@@ -193,12 +262,7 @@ export class RecordStore {
         record.updatedBy,
         record.updatedAt,
       );
-    this.#pending.push({
-      recordType: type.type,
-      operation,
-      seq: Number(lastInsertRowid),
-      record,
-    } as unknown as RecordChange);
+    this.#announce(type, record, operation, Number(lastInsertRowid));
   }
 
   #read<T extends RecordMeta>(type: RecordType<T>, row: unknown): T {

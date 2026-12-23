@@ -34,6 +34,8 @@ const answerSchema = z.object({
 
 /** The settings with variables filled in. */
 interface Client {
+  /** Who shares the project with us, or null if it is ours. */
+  owner: string | null;
   grant: OAuth2['grant'];
   authUrl: string;
   tokenUrl: string;
@@ -150,7 +152,8 @@ export class OAuthService {
   /** Unlike `#client`, works while the settings are not complete. */
   async #idOf(auth: OAuth2, projectId: string | null): Promise<string> {
     const resolver = await createResolver(this.#services, projectId);
-    return tokenId(resolvedFields(auth, (text) => resolver.text(text).trim()));
+    const fields = resolvedFields(auth, (text) => resolver.text(text).trim());
+    return tokenId({ ...fields, owner: this.#services.library.hostOf(projectId) });
   }
 
   async #client(auth: OAuth2, projectId: string | null, verifyTls: boolean): Promise<Client> {
@@ -166,7 +169,8 @@ export class OAuthService {
     checkProblems(resolver.problems);
     requireUrl(fields.tokenUrl, 'token URL');
     if (fields.clientId === '') throw incomplete('Enter the client ID.');
-    return { ...fields, clientSecret, verifyTls, masker: new Masker(resolver.secrets) };
+    const owner = this.#services.library.hostOf(projectId);
+    return { ...fields, owner, clientSecret, verifyTls, masker: new Masker(resolver.secrets) };
   }
 
   async #renew(client: Client, id: string, refreshToken: string | null): Promise<Token> {
@@ -315,15 +319,20 @@ const resolvedFields = (auth: OAuth2, fill: (text: string) => string) => ({
   redirectUri: auth.grant === 'authorization_code' ? fill(auth.redirectUri) : '',
 });
 
-/** The same settings share a token. Another environment usually means another token. */
+/**
+ * The same settings share a token. Another environment usually means another token. Projects
+ * from other people have their own, so that they cannot use a token from one of ours.
+ */
 function tokenId({
   grant,
   authUrl,
   tokenUrl,
   clientId,
   scope,
-}: Pick<Client, 'grant' | 'authUrl' | 'tokenUrl' | 'clientId' | 'scope'>): string {
-  const parts = JSON.stringify([grant, authUrl, tokenUrl, clientId, scope]);
+  owner,
+}: Pick<Client, 'grant' | 'authUrl' | 'tokenUrl' | 'clientId' | 'scope' | 'owner'>): string {
+  const settings = [grant, authUrl, tokenUrl, clientId, scope];
+  const parts = JSON.stringify(owner === null ? settings : [...settings, owner]);
   return `oauth.${createHash('sha256').update(parts).digest('hex')}`;
 }
 

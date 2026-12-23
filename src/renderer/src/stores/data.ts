@@ -11,6 +11,7 @@ import type {
   Variable,
   Workspace,
 } from '../../../shared/records.ts';
+import type { LanState } from '../../../shared/lan.ts';
 import type { Settings } from '../../../shared/settings.ts';
 import { api, unwrap } from '../lib/api.ts';
 
@@ -24,9 +25,10 @@ export interface Records {
   variables: ReadonlyMap<string, Variable>;
 }
 
-interface Ready extends Records {
+export interface Ready extends Records {
   info: AppInfo;
   settings: Settings;
+  lan: LanState;
   /** Values that only this computer has, by variable ID. */
   localVariables: ReadonlyMap<string, LocalVariable>;
 }
@@ -103,8 +105,14 @@ const byVariable = (list: readonly LocalVariable[]): ReadonlyMap<string, LocalVa
 export async function loadData(): Promise<void> {
   const early: RecordChange[] = [];
   const earlyLocal: LocalVariable[] = [];
+  let earlyLan: LanState | undefined;
   const stop = api.onEvent((event) => {
     if (event.type === 'settings') patch(() => ({ settings: event.settings }));
+    if (event.type === 'lan') {
+      const { state: lan } = event;
+      if (!useData.getState().ready) earlyLan = lan;
+      patch(() => ({ lan }));
+    }
     if (event.type === 'localVariable') {
       const { variable } = event;
       if (!useData.getState().ready) earlyLocal.push(variable);
@@ -117,9 +125,10 @@ export async function loadData(): Promise<void> {
     else early.push(...event.changes);
   });
   try {
-    const [info, settings, library] = await Promise.all([
+    const [info, settings, loadedLan, library] = await Promise.all([
       unwrap(api.appInfo()),
       unwrap(api.getSettings()),
+      unwrap(api.getLan()),
       unwrap(api.getLibrary()),
     ]);
     const records: Records = {
@@ -133,7 +142,11 @@ export async function loadData(): Promise<void> {
     };
     const localVariables = byVariable([...library.localVariables, ...earlyLocal]);
     useData.setState({
-      ready: { info, settings, localVariables, ...records, ...applyChanges(records, early) },
+      ready: {
+        ...{ info, settings, lan: earlyLan ?? loadedLan, localVariables },
+        ...records,
+        ...applyChanges(records, early),
+      },
     });
   } catch (error) {
     stop();

@@ -86,10 +86,12 @@ export function Checkbox({
 export function Modal({
   title,
   onClose,
+  isWide = false,
   children,
 }: {
   title: string;
   onClose: () => void;
+  isWide?: boolean;
   children: ReactNode;
 }) {
   return (
@@ -98,7 +100,9 @@ export function Modal({
         <Dialog.Overlay className="fixed inset-0 z-40 bg-black/40" />
         <Dialog.Content
           aria-describedby={undefined}
-          className="fixed top-[20%] left-1/2 z-50 w-105 -translate-x-1/2 rounded-lg border border-line bg-raised p-4 shadow-xl"
+          className={`fixed left-1/2 z-50 -translate-x-1/2 rounded-lg border border-line bg-raised p-4 shadow-xl ${
+            isWide ? 'top-[12%] w-130' : 'top-[20%] w-105'
+          }`}
         >
           <Dialog.Title className="mb-3 text-sm font-semibold">{title}</Dialog.Title>
           {children}

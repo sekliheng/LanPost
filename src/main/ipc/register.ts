@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain } from 'electron';
+import { clipboard, app, BrowserWindow, ipcMain } from 'electron';
 import {
   appEventSchema,
   EVENT_CHANNEL,
@@ -7,6 +7,7 @@ import {
   type IpcMethod,
 } from '../../shared/ipc.ts';
 import type { BodyStore } from '../http/bodyStore.ts';
+import type { LanService } from '../lan/service.ts';
 import type { OAuthService } from '../http/oauth.ts';
 import type { HttpService } from '../http/service.ts';
 import { isUiUrl } from '../security.ts';
@@ -22,11 +23,12 @@ interface Dependencies {
   oauth: OAuthService;
   bodies: BodyStore;
   profile: string;
+  lan: LanService;
 }
 
-export function registerIpc({ services, http, oauth, bodies, profile }: Dependencies): void {
+export function registerIpc({ services, http, oauth, bodies, profile, lan }: Dependencies): void {
   const { workspaces, library, variables, cookies, tabs, history, settings } = services;
-  const { localValues, localActor: me } = services;
+  const { localValues, localActor: me, sharedProjects } = services;
   const handlers: Handlers = {
     'app:info': () => ({
       version: app.getVersion(),
@@ -48,7 +50,11 @@ export function registerIpc({ services, http, oauth, bodies, profile }: Dependen
       library.createRequest({ projectId, folderId }, name, content, me),
     'requests:update': ({ id, changes }) => library.updateRequest(id, changes, me),
     'auth:update': ({ item, auth }) => library.updateAuth(item, auth, me),
-    'secrets:set': ({ secretId, value }) => localValues.setSecret(secretId, AUTH_FIELD, value),
+    'secrets:set': ({ secretId, value }) =>
+      value === ''
+        ? localValues.remove(secretId, AUTH_FIELD)
+        : localValues.setSecret(secretId, AUTH_FIELD, value),
+    'secrets:known': (ids) => ids.filter((id) => localValues.kindOf(id, AUTH_FIELD) !== undefined),
     'secrets:get': async ({ secretId }) =>
       (await localValues.getSecret(secretId, AUTH_FIELD)) ?? null,
 
@@ -104,6 +110,30 @@ export function registerIpc({ services, http, oauth, bodies, profile }: Dependen
 
     'files:choose': ({ fileId }) => chooseFile(localValues, fileId),
     'files:known': (ids) => ids.filter((id) => localValues.getFilePath(id) !== undefined),
+
+    'clipboard:write': ({ text }) => clipboard.writeText(text),
+
+    'lan:get': () => lan.getState(),
+    'lan:setName': ({ name }) => lan.setName(name),
+    'lan:resetIdentity': () => lan.resetIdentity(),
+    'lan:offer': ({ projectId }) => lan.offer(projectId),
+    'lan:invite': ({ projectId }) => lan.invite(projectId),
+    'lan:stopSharing': ({ projectId }) => lan.stopSharing(projectId),
+    'lan:grant': ({ projectId, peerId }) => lan.grant(projectId, peerId),
+    'lan:revoke': ({ projectId, peerId }) => lan.revoke(projectId, peerId),
+    'lan:forgetPeer': ({ peerId }) => lan.forgetPeer(peerId),
+    'lan:answer': ({ requestId, projectIds }) => lan.answer(requestId, projectIds),
+    'lan:join': ({ target, workspaceId }) => {
+      if (target.kind === 'code') lan.joinWithCode(target.code, workspaceId);
+      else if (target.kind === 'address') lan.joinAddress(target.address, workspaceId);
+      else lan.joinNearby(target.deviceId, workspaceId);
+    },
+    'lan:confirmJoin': () => lan.confirmJoin(),
+    'lan:cancelJoin': () => lan.cancelJoin(),
+    'lan:reconnect': ({ peerId }) => lan.reconnect(peerId),
+    'lan:leave': ({ projectId }) => lan.leave(projectId),
+    'lan:viewing': ({ item }) => lan.setViewing(item),
+    'lan:findSecrets': ({ projectId }) => sharedProjects.findSecrets(projectId),
 
     'history:list': ({ workspaceId, search }) => history.list(workspaceId, search),
     'history:get': ({ id }) => history.get(id),

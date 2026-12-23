@@ -3,6 +3,7 @@ import type { Auth } from '../../../shared/auth.ts';
 import { chooseEnvironment, reportFailure } from '../lib/actions.ts';
 import { api, unwrap } from '../lib/api.ts';
 import { useDraft } from '../lib/useDraft.ts';
+import { SharedItemContext, useHost } from '../lib/sharing.ts';
 import { useVariableSet, VariablesContext } from '../lib/variables.ts';
 import { useReady } from '../stores/data.ts';
 import { AuthEditor } from './AuthEditor.tsx';
@@ -42,6 +43,19 @@ const Heading = ({ children }: { children: string }) => (
   <h2 className="mb-2 font-semibold">{children}</h2>
 );
 
+/** Says whose item this is, and what can still be filled in. */
+function SharedNote({ projectId }: { projectId: string }) {
+  const host = useHost(projectId);
+  if (!host) return null;
+  return (
+    <p className="mb-5 rounded border border-line bg-panel px-3 py-2">
+      Shared by {host.name}
+      {!host.isOnline && ', who is offline'}. Only {host.name} can change it. The passwords and
+      values you add for this computer are yours alone.
+    </p>
+  );
+}
+
 function SavedAuth({
   item,
   auth,
@@ -51,17 +65,21 @@ function SavedAuth({
   auth: Auth;
   place: { projectId: string; folderId: string | null };
 }) {
+  const isReadOnly = useHost(place.projectId) !== undefined;
   const draft = useDraft<Auth>(auth, (next) =>
     reportFailure(unwrap(api.updateAuth({ item, auth: next }))),
   );
   return (
-    <AuthEditor
-      auth={draft.value}
-      saved={auth}
-      onChange={draft.change}
-      place={place}
-      canInherit={item.type === 'folder'}
-    />
+    <SharedItemContext value={isReadOnly}>
+      <AuthEditor
+        auth={draft.value}
+        saved={auth}
+        onChange={draft.change}
+        place={place}
+        canInherit={item.type === 'folder'}
+        isReadOnly={isReadOnly}
+      />
+    </SharedItemContext>
   );
 }
 
@@ -72,6 +90,7 @@ export function ProjectPage({ id }: { id: string }) {
   return (
     <VariablesContext value={variables}>
       <Page title={project.name} help="Auth and variables for everything in this project.">
+        <SharedNote projectId={id} />
         <section className="mb-8">
           <Heading>Auth</Heading>
           <SavedAuth
@@ -97,6 +116,7 @@ export function FolderPage({ id }: { id: string }) {
   return (
     <VariablesContext value={variables}>
       <Page title={folder.name} help="Auth for the requests in this folder.">
+        <SharedNote projectId={folder.projectId} />
         <SavedAuth item={{ type: 'folder', id }} auth={folder.auth} place={place} />
       </Page>
     </VariablesContext>
@@ -122,6 +142,7 @@ export function EnvironmentPage({ id }: { id: string }) {
           )
         }
       >
+        <SharedNote projectId={project.id} />
         <VariablesTable projectId={project.id} environmentId={id} />
       </Page>
     </VariablesContext>

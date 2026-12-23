@@ -1,13 +1,15 @@
 import { Lock, LockOpen, Plus, Trash2 } from 'lucide-react';
 import { useRef, useState } from 'react';
+import { looksSecret } from '../../../shared/findSecrets.ts';
 import type { LocalVariable, Variable } from '../../../shared/records.ts';
 import { attempt, deleteItem, reportFailure } from '../lib/actions.ts';
 import { api, unwrap } from '../lib/api.ts';
+import { useHost, useIsSharedByUs } from '../lib/sharing.ts';
 import { useDraft } from '../lib/useDraft.ts';
 import { inOrder, useReady } from '../stores/data.ts';
 import { Autocomplete } from './Autocomplete.tsx';
 import { MaskedInput } from './SecretField.tsx';
-import { Checkbox, IconButton } from './ui.tsx';
+import { Button, Checkbox, IconButton } from './ui.tsx';
 
 const cell = 'h-7 min-w-0 bg-transparent px-2 select-text focus-visible:bg-canvas';
 
@@ -26,6 +28,8 @@ export function VariablesTable({
         v.environmentId === environmentId && (environmentId !== null || v.projectId === projectId),
     ),
   );
+  const isReadOnly = useHost(projectId ?? undefined) !== undefined;
+  const isShared = useIsSharedByUs(projectId);
   const names = list.filter((v) => v.enabled).map((v) => v.key);
   return (
     <>
@@ -48,6 +52,8 @@ export function VariablesTable({
             <VariableRow
               key={variable.id}
               variable={variable}
+              isReadOnly={isReadOnly}
+              isShared={isShared}
               label={`variable ${index + 1}`}
               isRepeated={
                 variable.enabled &&
@@ -56,7 +62,9 @@ export function VariablesTable({
               }
             />
           ))}
-          <NewVariable projectId={projectId} environmentId={environmentId} />
+          {!isReadOnly && (
+            <NewVariable projectId={projectId} environmentId={environmentId} isShared={isShared} />
+          )}
         </tbody>
       </table>
       <p className="px-2 pt-2 text-xs text-muted">
@@ -67,11 +75,31 @@ export function VariablesTable({
   );
 }
 
+/** Shown in a shared project before a value that looks secret is sent to others. */
+function SecretChoice({ onKeep, onShare }: { onKeep: () => void; onShare: () => void }) {
+  return (
+    <div role="alert" className="flex flex-wrap items-center gap-2 px-2 pb-1 text-xs text-danger">
+      <span>This looks like a secret, and the project is shared.</span>
+      <Button className="h-6 px-2 text-xs" onClick={onKeep}>
+        Keep it private
+      </Button>
+      <Button className="h-6 px-2 text-xs" onClick={onShare}>
+        Share anyway
+      </Button>
+    </div>
+  );
+}
+
 function VariableRow({
   variable,
   label,
   isRepeated,
+  isReadOnly,
+  isShared,
 }: {
+  isReadOnly: boolean;
+  /** Others can see the shared value. */
+  isShared: boolean;
   variable: Variable;
   label: string;
   isRepeated: boolean;
@@ -81,7 +109,22 @@ function VariableRow({
   const update = (changes: Partial<Pick<Variable, 'key' | 'value' | 'enabled'>>) =>
     reportFailure(unwrap(api.updateVariable({ id, changes })));
   const name = useDraft(key, (next) => update({ key: next }));
-  const shared = useDraft(value, (next) => update({ value: next }));
+  /** Typed, but not sent to anyone yet. */
+  const [held, setHeld] = useState<string>();
+  const shared = useDraft(value, (next) => {
+    if (isShared && looksSecret(key, next) && !looksSecret(key, value)) {
+      setHeld(next);
+      return Promise.resolve();
+    }
+    setHeld(undefined);
+    return update({ value: next });
+  });
+  const keepPrivate = () =>
+    attempt(async () => {
+      await unwrap(api.setVariableSecret({ id, isSecret: true }));
+      await unwrap(api.setLocalValue({ id, value: held ?? '' }));
+      setHeld(undefined);
+    });
   const toggleSecret = () => {
     // The newest text has to be saved before main moves it.
     shared.flush();
@@ -94,6 +137,7 @@ function VariableRow({
           label={`Use ${label}`}
           className="align-middle"
           checked={enabled}
+          disabled={isReadOnly}
           onChange={(event) => void update({ enabled: event.target.checked })}
         />
       </td>
@@ -101,6 +145,7 @@ function VariableRow({
         <input
           aria-label={`${label} name`}
           value={name.value}
+          readOnly={isReadOnly}
           onChange={(event) => name.change(event.target.value)}
           onBlur={name.flush}
           spellCheck={false}
@@ -116,13 +161,22 @@ function VariableRow({
         {isSecret ? (
           <span className="px-2 text-xs text-muted">Secret, never shared</span>
         ) : (
-          <Autocomplete
-            aria-label={`${label} shared value`}
-            value={shared.value}
-            onValueChange={shared.change}
-            onBlur={shared.flush}
-            className={cell}
-          />
+          <>
+            <Autocomplete
+              aria-label={`${label} shared value`}
+              readOnly={isReadOnly}
+              value={shared.value === value ? (held ?? value) : shared.value}
+              onValueChange={shared.change}
+              onBlur={shared.flush}
+              className={cell}
+            />
+            {held !== undefined && (
+              <SecretChoice
+                onKeep={keepPrivate}
+                onShare={() => void update({ value: held }).then(() => setHeld(undefined))}
+              />
+            )}
+          </>
         )}
       </td>
       <td>
@@ -135,21 +189,25 @@ function VariableRow({
         />
       </td>
       <td className="text-right whitespace-nowrap">
-        <IconButton
-          label={isSecret ? `Make ${label} not secret` : `Make ${label} secret`}
-          aria-pressed={isSecret}
-          className={isSecret ? 'text-accent' : ''}
-          onClick={toggleSecret}
-        >
-          {isSecret ? <Lock size={13} /> : <LockOpen size={13} />}
-        </IconButton>
-        <IconButton
-          label={`Remove ${label}`}
-          className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
-          onClick={() => deleteItem({ type: 'variable', id }, key || 'variable')}
-        >
-          <Trash2 size={13} />
-        </IconButton>
+        {!isReadOnly && (
+          <>
+            <IconButton
+              label={isSecret ? `Make ${label} not secret` : `Make ${label} secret`}
+              aria-pressed={isSecret}
+              className={isSecret ? 'text-accent' : ''}
+              onClick={toggleSecret}
+            >
+              {isSecret ? <Lock size={13} /> : <LockOpen size={13} />}
+            </IconButton>
+            <IconButton
+              label={`Remove ${label}`}
+              className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+              onClick={() => deleteItem({ type: 'variable', id }, key || 'variable')}
+            >
+              <Trash2 size={13} />
+            </IconButton>
+          </>
+        )}
       </td>
     </tr>
   );
@@ -189,7 +247,7 @@ function LocalValue({
       label={`${label} value on this computer`}
       text={text}
       isSaved={local?.kind === 'secret'}
-      placeholder="Enter your own value"
+      placeholder="Add your own value"
       onChange={(next) => {
         setLoaded(next);
         change(next);
@@ -202,15 +260,35 @@ function LocalValue({
 }
 
 /** Becomes a variable on Enter, or when the focus leaves the row. */
-function NewVariable(owner: { projectId: string | null; environmentId: string | null }) {
+function NewVariable({
+  isShared,
+  ...owner
+}: {
+  projectId: string | null;
+  environmentId: string | null;
+  isShared: boolean;
+}) {
+  const [mustChoose, setMustChoose] = useState(false);
   const [name, setName] = useState('');
   const [value, setValue] = useState('');
   const [isSecret, setSecret] = useState(false);
   const nameField = useRef<HTMLInputElement>(null);
-  const add = () => {
+  const add = (choice?: 'private' | 'share') => {
     if (name.trim() === '') return;
+    if (isShared && !isSecret && choice === undefined && looksSecret(name, value)) {
+      setMustChoose(true);
+      return;
+    }
+    setMustChoose(false);
     attempt(async () => {
-      await unwrap(api.createVariable({ ...owner, key: name, value, isSecret }));
+      await unwrap(
+        api.createVariable({
+          ...owner,
+          key: name,
+          value,
+          isSecret: isSecret || choice === 'private',
+        }),
+      );
       setName('');
       setValue('');
       setSecret(false);
@@ -263,6 +341,7 @@ function NewVariable(owner: { projectId: string | null; environmentId: string | 
             className={cell}
           />
         )}
+        {mustChoose && <SecretChoice onKeep={() => add('private')} onShare={() => add('share')} />}
       </td>
       <td className="text-right whitespace-nowrap">
         <IconButton
@@ -273,7 +352,7 @@ function NewVariable(owner: { projectId: string | null; environmentId: string | 
         >
           {isSecret ? <Lock size={13} /> : <LockOpen size={13} />}
         </IconButton>
-        <IconButton label="Add variable" disabled={name.trim() === ''} onClick={add}>
+        <IconButton label="Add variable" disabled={name.trim() === ''} onClick={() => add()}>
           <Plus size={14} />
         </IconButton>
       </td>

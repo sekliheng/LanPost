@@ -31,11 +31,14 @@ export function UrlBar({
   content,
   isSending,
   canSave,
+  isCopy,
 }: {
   tabId: string;
   content: RequestContent;
   isSending: boolean;
   canSave: boolean;
+  /** It belongs to someone else, so only a copy can be saved. */
+  isCopy: boolean;
 }) {
   const { method, url, params, pathVariables } = content;
   const edit: Edit = (changes) => editRequest(tabId, changes);
@@ -86,7 +89,7 @@ export function UrlBar({
       )}
       <Tooltip label={`Save (${shortcutText('save')})`}>
         <Button className="h-8" disabled={!canSave} onClick={() => saveTab(tabId)}>
-          Save
+          {isCopy ? 'Save a copy…' : 'Save'}
         </Button>
       </Tooltip>
     </form>

@@ -7,11 +7,14 @@ import { closeTab, openUnsaved, runCommand, shortcutText, updateSettings } from 
 import { emptyRequest } from '../../../shared/requests.ts';
 import { getReady, useReady } from '../stores/data.ts';
 import { activateTab, isUnsaved, tabContent, useTabs } from '../stores/tabs.ts';
+import { SharedItemContext, useHost } from '../lib/sharing.ts';
 import { useVariableSet, projectOfTab, VariablesContext } from '../lib/variables.ts';
 import { CookiesPage } from './CookiesPage.tsx';
 import { EnvironmentPicker } from './EnvironmentPicker.tsx';
 import { EnvironmentPage, FolderPage, GlobalsPage, ProjectPage } from './ItemPages.tsx';
 import { ExampleTab } from './ExampleTab.tsx';
+import { NetworkPage } from './NetworkPage.tsx';
+import { OnlinePeople } from './People.tsx';
 import { RequestEditor, UrlBar } from './RequestEditor.tsx';
 import { ResponsePane } from './ResponseView.tsx';
 import { SettingsPage } from './SettingsPage.tsx';
@@ -43,12 +46,14 @@ export function TabArea() {
           </IconButton>
         </div>
         <div className="flex-1" />
+        <CurrentPeople />
         <EnvironmentPicker />
       </div>
       {tabs.map((tab) => (
         <Tabs.Content key={tab.id} value={tab.id} className="min-h-0 flex-1 overflow-y-auto">
           {tab.kind === 'settings' && <SettingsPage />}
           {tab.kind === 'cookies' && <CookiesPage />}
+          {tab.kind === 'network' && <NetworkPage />}
           {tab.kind === 'globals' && <GlobalsPage />}
           {tab.kind === 'project' && <ProjectPage id={tab.recordId ?? ''} />}
           {tab.kind === 'folder' && <FolderPage id={tab.recordId ?? ''} />}
@@ -59,6 +64,11 @@ export function TabArea() {
       ))}
     </Tabs.Root>
   );
+}
+
+function CurrentPeople() {
+  const tab = useTabs((s) => s.tabs.find((t) => t.id === s.activeTabId));
+  return tab ? <OnlinePeople projectId={projectOfTab(tab)} /> : null;
 }
 
 function NoTabs() {
@@ -95,6 +105,7 @@ function TabHandle({ tab, isActive }: { tab: Tab; isActive: boolean }) {
     const { kind } = tab;
     if (kind === 'settings') return 'Settings';
     if (kind === 'cookies') return 'Cookies';
+    if (kind === 'network') return 'Network';
     if (kind === 'globals') return 'Global variables';
     return kind === 'request'
       ? ''
@@ -141,41 +152,52 @@ function RequestTab({ tab }: { tab: Tab }) {
   const response = useTabs((s) => s.responses[tab.id]);
   const content = tabContent(tab, record);
   const variables = useVariableSet(projectOfTab(tab));
+  const host = useHost(record?.projectId);
   const isBeside = position === 'beside';
   const requestSize = getReady().settings.requestSize;
   return (
-    <VariablesContext value={variables}>
-      <div className="flex h-full flex-col">
-        <UrlBar
-          tabId={tab.id}
-          content={content}
-          isSending={response?.status === 'sending'}
-          canSave={!record || isUnsaved(tab)}
-        />
-        <Group
-          key={position}
-          orientation={isBeside ? 'horizontal' : 'vertical'}
-          defaultLayout={{ request: requestSize, response: 100 - requestSize }}
-          onLayoutChanged={({ request }) => {
-            if (
-              request !== undefined &&
-              Math.abs(request - getReady().settings.requestSize) > 0.5
-            ) {
-              updateSettings({ requestSize: request });
-            }
-          }}
-          className="min-h-0 flex-1 border-t border-line"
-        >
-          <Panel id="request" minSize="15%">
-            <RequestEditor tab={tab} record={record} content={content} />
-          </Panel>
-          <Separator className={separatorStyle(isBeside)} />
-          <Panel id="response" minSize="15%">
-            <ResponsePane tabId={tab.id} response={response} />
-          </Panel>
-        </Group>
-      </div>
-    </VariablesContext>
+    <SharedItemContext value={host !== undefined}>
+      <VariablesContext value={variables}>
+        <div className="flex h-full flex-col">
+          <UrlBar
+            tabId={tab.id}
+            content={content}
+            isSending={response?.status === 'sending'}
+            canSave={!record || host !== undefined || isUnsaved(tab)}
+            isCopy={host !== undefined}
+          />
+          {host && (
+            <p className="px-3 pb-1.5 text-xs text-muted">
+              Shared by {host.name}
+              {!host.isOnline && ', who is offline'}. You can change and send it here. {host.name}{' '}
+              does not see your changes.
+            </p>
+          )}
+          <Group
+            key={position}
+            orientation={isBeside ? 'horizontal' : 'vertical'}
+            defaultLayout={{ request: requestSize, response: 100 - requestSize }}
+            onLayoutChanged={({ request }) => {
+              if (
+                request !== undefined &&
+                Math.abs(request - getReady().settings.requestSize) > 0.5
+              ) {
+                updateSettings({ requestSize: request });
+              }
+            }}
+            className="min-h-0 flex-1 border-t border-line"
+          >
+            <Panel id="request" minSize="15%">
+              <RequestEditor tab={tab} record={record} content={content} />
+            </Panel>
+            <Separator className={separatorStyle(isBeside)} />
+            <Panel id="response" minSize="15%">
+              <ResponsePane tabId={tab.id} response={response} />
+            </Panel>
+          </Group>
+        </div>
+      </VariablesContext>
+    </SharedItemContext>
   );
 }
 

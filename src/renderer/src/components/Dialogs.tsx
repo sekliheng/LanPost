@@ -1,12 +1,15 @@
 import { useState } from 'react';
+import { findInRequest } from '../../../shared/findSecrets.ts';
 import { recordNameSchema } from '../../../shared/records.ts';
 import { discardTab, listPlaces, saveNewRequest, saveTab } from '../lib/actions.ts';
+import { useIsSharedByUs } from '../lib/sharing.ts';
 import { api, messageOf, unwrap } from '../lib/api.ts';
 import { activeWorkspace, getReady, useReady } from '../stores/data.ts';
 import { getTab, tabContent } from '../stores/tabs.ts';
 import { closeDialog, useUi, type OpenDialog } from '../stores/ui.ts';
 import { CookieDialog } from './CookiesPage.tsx';
 import { CommandPalette } from './CommandPalette.tsx';
+import { ShareDialog } from './ShareDialog.tsx';
 import { Button, inputStyle, Modal } from './ui.tsx';
 
 export function Dialogs() {
@@ -36,6 +39,8 @@ export function Dialogs() {
       );
     case 'save-request':
       return <SaveRequestDialog {...dialog} />;
+    case 'share':
+      return <ShareDialog projectId={dialog.projectId} />;
     case 'close-tab':
       return <CloseTabDialog tabId={dialog.tabId} />;
     case 'cookie':
@@ -96,7 +101,7 @@ function useNameForm(initial: string, submit: (name: string) => Promise<void>) {
   return { field, message, isBusy, onSubmit };
 }
 
-function NameDialog({ title, initial, confirm, submit }: Props<'name'>) {
+function NameDialog({ title, initial, confirm, submit, warning }: Props<'name'>) {
   const { field, message, isBusy, onSubmit } = useNameForm(initial, submit);
   return (
     <Modal title={title} onClose={closeDialog}>
@@ -108,6 +113,7 @@ function NameDialog({ title, initial, confirm, submit }: Props<'name'>) {
       >
         {field}
         {message}
+        {warning && <p className="mt-3 text-danger">{warning}</p>}
         <div className="mt-4 flex justify-end gap-2">
           <Button onClick={closeDialog}>Cancel</Button>
           <Button type="submit" variant="primary" disabled={isBusy}>
@@ -137,22 +143,29 @@ function SaveRequestDialog({ tabId, then }: Props<'save-request'>) {
     () => (places.find((p) => p.id === getTab(tabId)?.projectId) ?? places[0])?.id ?? NEW_PROJECT,
   );
   const [projectName, setProjectName] = useState('My project');
+  const tab = getTab(tabId);
+  const record = useReady((s) => s.requests.get(tab?.recordId ?? ''));
+  const isShared = useIsSharedByUs(places.find((p) => p.id === placeId)?.projectId);
+  const secrets = isShared && tab ? findInRequest(tabContent(tab, record)) : [];
 
-  const { field, message, isBusy, onSubmit } = useNameForm(suggestName(tabId), async (name) => {
-    let place = places.find((p) => p.id === placeId);
-    if (!place) {
-      const parsed = recordNameSchema.safeParse(projectName);
-      if (!parsed.success) throw new Error('Enter a name for the new project.');
-      const workspaceId = activeWorkspace(getReady()).id;
-      const project = await unwrap(api.createProject({ workspaceId, name: parsed.data }));
-      place = { id: project.id, projectId: project.id, folderId: null, label: '' };
-    }
-    await saveNewRequest(tabId, name, { projectId: place.projectId, folderId: place.folderId });
-    then?.();
-  });
+  const { field, message, isBusy, onSubmit } = useNameForm(
+    record?.name ?? suggestName(tabId),
+    async (name) => {
+      let place = places.find((p) => p.id === placeId);
+      if (!place) {
+        const parsed = recordNameSchema.safeParse(projectName);
+        if (!parsed.success) throw new Error('Enter a name for the new project.');
+        const workspaceId = activeWorkspace(getReady()).id;
+        const project = await unwrap(api.createProject({ workspaceId, name: parsed.data }));
+        place = { id: project.id, projectId: project.id, folderId: null, label: '' };
+      }
+      await saveNewRequest(tabId, name, { projectId: place.projectId, folderId: place.folderId });
+      then?.();
+    },
+  );
 
   return (
-    <Modal title="Save request" onClose={closeDialog}>
+    <Modal title={record ? 'Save a copy' : 'Save request'} onClose={closeDialog}>
       <form
         onSubmit={(event) => {
           event.preventDefault();
@@ -184,11 +197,17 @@ function SaveRequestDialog({ tabId, then }: Props<'save-request'>) {
             className={`${inputStyle} mt-2 h-8 w-full`}
           />
         )}
+        {secrets.length > 0 && (
+          <p role="alert" className="mt-3 text-danger">
+            This project is shared, and these places look like they hold a secret:{' '}
+            {secrets.join(', ')}. Everyone with access will see it.
+          </p>
+        )}
         {message}
         <div className="mt-4 flex justify-end gap-2">
           <Button onClick={closeDialog}>Cancel</Button>
           <Button type="submit" variant="primary" disabled={isBusy}>
-            Save
+            {secrets.length > 0 ? 'Save and share' : 'Save'}
           </Button>
         </div>
       </form>

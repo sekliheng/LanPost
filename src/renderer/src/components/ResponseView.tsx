@@ -138,7 +138,7 @@ function Received({
               {
                 label: isPartial ? 'Too large for an example' : 'Save as example…',
                 disabled: isPartial,
-                run: () => saveAsExample(tabId, id, request),
+                run: () => saveAsExample(tabId, id, request, response),
               },
             ]}
           >

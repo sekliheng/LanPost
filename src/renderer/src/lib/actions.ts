@@ -1,3 +1,5 @@
+import { findInRequest, findInResponse } from '../../../shared/findSecrets.ts';
+import type { HeaderList } from '../../../shared/records.ts';
 import type { Command } from '../../../shared/ipc.ts';
 import type { RecordRef } from '../../../shared/records.ts';
 import {
@@ -9,7 +11,7 @@ import {
 import type { Tab as SavedTab, TabKind } from '../../../shared/tabs.ts';
 import type { Settings } from '../../../shared/settings.ts';
 import { logExchanges } from '../stores/console.ts';
-import { activeWorkspace, getReady, inOrder, useData } from '../stores/data.ts';
+import { activeWorkspace, getReady, inOrder, useData, type Ready } from '../stores/data.ts';
 import {
   activateTab,
   getTab,
@@ -27,6 +29,15 @@ import {
 import { closeDialog, notify, openDialog, useUi } from '../stores/ui.ts';
 import { api, messageOf, unwrap } from './api.ts';
 import { projectOfTab } from './variables.ts';
+import {
+  confirmSecrets,
+  hostOf,
+  isSharedByUs,
+  newPlaces,
+  placesInside,
+  projectOfItem,
+  projectOfOpenItem,
+} from './sharing.ts';
 import { forgetTab } from './useTabMemory.ts';
 
 /** Runs something the user asked for, and shows a message if it fails. */
@@ -49,7 +60,8 @@ const askName = (
   confirm: string,
   initial: string,
   submit: (name: string) => Promise<void>,
-) => openDialog({ kind: 'name', title, confirm, initial, submit });
+  warning?: string,
+) => openDialog({ kind: 'name', title, confirm, initial, submit, ...(warning && { warning }) });
 
 // Workspaces
 
@@ -155,8 +167,66 @@ export const deleteItem = (item: RecordRef, name: string) =>
     });
   });
 
-export const moveItem = (item: RecordRef, parent: RecordRef | null, beforeId: string | null) =>
-  attempt(() => unwrap(api.moveItem({ item, parent, beforeId })));
+export function moveItem(item: RecordRef, parent: RecordRef | null, beforeId: string | null): void {
+  const move = () => attempt(() => unwrap(api.moveItem({ item, parent, beforeId })));
+  const target = parent ? projectOfItem(parent) : undefined;
+  if (target === projectOfItem(item)) move();
+  else confirmSecrets(target, placesInside(item), move);
+}
+
+// Sharing
+
+export const openShare = (projectId: string) => openDialog({ kind: 'share', projectId });
+
+export const copyText = (text: string) =>
+  attempt(async () => {
+    await unwrap(api.copyText({ text }));
+    notify({ tone: 'info', message: 'Copied' });
+  });
+
+export function leaveProject(projectId: string): void {
+  const name = getReady().projects.get(projectId)?.name;
+  openDialog({
+    kind: 'confirm',
+    title: `Leave “${name}”?`,
+    message: 'It is removed from this computer. Its owner has to share it again to bring it back.',
+    confirm: 'Leave',
+    run: () => attempt(() => unwrap(api.leaveProject({ projectId }))),
+  });
+}
+
+let toldViewing = 'null';
+
+/** Tells people in a shared project which of its items is open here. */
+function tellViewing(): void {
+  const { tabs, activeTabId } = useTabs.getState();
+  const tab = tabs.find(({ id }) => id === activeTabId);
+  const projectId = tab && projectOfOpenItem(tab);
+  const isShared = projectId && (isSharedByUs(projectId) || hostOf(projectId) !== null);
+  const item = isShared && tab.recordId ? { projectId, id: tab.recordId } : null;
+  const text = JSON.stringify(item);
+  if (text === toldViewing) return;
+  toldViewing = text;
+  attempt(() => unwrap(api.setViewing({ item })));
+}
+
+/** Closes tabs of shared items that their owner has removed, unless they hold unsaved edits. */
+function closeLostTabs(before: Ready, now: Ready): void {
+  if (before.projects === now.projects && before.folders === now.folders) {
+    const isSame = before.requests === now.requests && before.examples === now.examples;
+    if (isSame && before.environments === now.environments) return;
+  }
+  const lost = useTabs.getState().tabs.filter((tab) => {
+    const projectId = projectOfOpenItem(tab, before);
+    return (
+      projectId !== undefined &&
+      hostOf(projectId, before) !== null &&
+      projectOfOpenItem(tab, now) === undefined &&
+      !isUnsaved(tab)
+    );
+  });
+  for (const { id } of lost) discardTab(id);
+}
 
 // Environments
 
@@ -233,19 +303,22 @@ export function saveTab(tabId: string, then?: () => void): void {
   const tab = getTab(tabId);
   if (tab?.kind !== 'request') return;
   const record = recordOf(tab);
-  if (!record) {
+  // Only its owner can change a shared request, so a copy is saved instead.
+  if (!record || hostOf(record.projectId) !== null) {
     openDialog({ kind: 'save-request', tabId, ...(then && { then }) });
     return;
   }
   const { draft } = tab;
   if (!draft) return;
-  attempt(async () => {
-    const fields = changedFields(contentOf(record), draft);
+  const before = contentOf(record);
+  const save = async () => {
+    const fields = changedFields(before, draft);
     const changes = Object.fromEntries(fields.map((field) => [field, draft[field]]));
     await unwrap(api.updateRequest({ id: record.id, changes }));
     settleDraft(tabId, draft);
     then?.();
-  });
+  };
+  confirmSecrets(record.projectId, newPlaces(before, draft), () => attempt(save));
 }
 
 export async function saveNewRequest(
@@ -255,7 +328,7 @@ export async function saveNewRequest(
 ): Promise<void> {
   const tab = getTab(tabId);
   if (!tab) return;
-  const content = tabContent(tab, undefined);
+  const content = tabContent(tab, recordOf(tab));
   const { id } = await unwrap(api.createRequest({ ...place, name, content }));
   updateTab(tabId, { recordId: id });
   useUi.setState({ revealed: id });
@@ -291,7 +364,8 @@ async function loadTabs(workspaceId: string): Promise<void> {
   const ready = getReady();
   const exists = ({ kind, recordId }: SavedTab) => {
     const id = recordId ?? '';
-    if (kind === 'settings' || kind === 'globals' || kind === 'cookies') return true;
+    if (kind === 'settings' || kind === 'globals') return true;
+    if (kind === 'cookies' || kind === 'network') return true;
     return ready[`${kind}s`].has(id);
   };
   // Skip tabs whose record is gone, unless they hold unsaved edits.
@@ -303,15 +377,19 @@ async function loadTabs(workspaceId: string): Promise<void> {
 /** Restores the tabs of the active workspace, and saves them as they change. */
 export async function followTabs(): Promise<void> {
   await loadTabs(activeWorkspace(getReady()).id);
+  tellViewing();
   useTabs.subscribe((state, before) => {
+    tellViewing();
     const isSameWorkspace = state.workspaceId === before.workspaceId;
     const isChanged = state.tabs !== before.tabs || state.activeTabId !== before.activeTabId;
     if (!isSameWorkspace || !isChanged) return;
     clearTimeout(saveTimer);
     saveTimer = setTimeout(flushTabs, 300);
   });
-  useData.subscribe(({ ready }) => {
+  useData.subscribe(({ ready }, { ready: before }) => {
     if (!ready) return;
+    if (before) closeLostTabs(before, ready);
+    tellViewing();
     const { id } = activeWorkspace(ready);
     if (id === useTabs.getState().workspaceId) return;
     flushTabs();
@@ -371,12 +449,30 @@ export const saveResponseToFile = (responseId: string) =>
     if (name) notify({ tone: 'info', message: `Saved “${name}”` });
   });
 
-export function saveAsExample(tabId: string, responseId: string, request: RequestContent): void {
+export function saveAsExample(
+  tabId: string,
+  responseId: string,
+  request: RequestContent,
+  response: { headers: HeaderList; body: Uint8Array },
+): void {
   const record = recordOf(getTab(tabId) ?? { recordId: null });
   if (!record) {
     notify({ tone: 'info', message: 'Save the request first. Examples are kept with it.' });
     return;
   }
+  if (hostOf(record.projectId) !== null) {
+    notify({
+      tone: 'info',
+      message: 'Only the owner can add examples here. Save a copy of the request first.',
+    });
+    return;
+  }
+  const places = isSharedByUs(record.projectId)
+    ? [
+        ...findInRequest(request),
+        ...findInResponse(response.headers, new TextDecoder().decode(response.body)),
+      ]
+    : [];
   askName(
     'Save response as example',
     'Save',
@@ -385,6 +481,9 @@ export function saveAsExample(tabId: string, responseId: string, request: Reques
       await unwrap(api.createExample({ requestId: record.id, name, request, responseId }));
       notify({ tone: 'info', message: `Saved the example “${name}”` });
     },
+    places.length > 0
+      ? `This project is shared, and these places look like they hold a secret: ${places.join(', ')}. Everyone with access will see it.`
+      : undefined,
   );
 }
 
@@ -396,7 +495,13 @@ export const openHistoryEntry = (id: string) =>
 
 // Commands
 
-const isDialogOpen = () => useUi.getState().dialog !== undefined;
+const isDialogOpen = () => {
+  const { lan } = getReady();
+  const { dialog, isNameSkipped } = useUi.getState();
+  return (
+    dialog !== undefined || lan.joining !== null || (lan.device.name === null && !isNameSkipped)
+  );
+};
 
 export function runCommand(command: Command): void {
   // While a dialog waits for an answer, the page behind it must not change.
@@ -425,6 +530,8 @@ export function runCommand(command: Command): void {
       return openSettings();
     case 'open-cookies':
       return openPage('cookies');
+    case 'open-network':
+      return openPage('network');
     case 'toggle-console':
       return useUi.setState(({ isConsoleOpen }) => ({ isConsoleOpen: !isConsoleOpen }));
     case 'toggle-layout':
@@ -495,7 +602,11 @@ export function listPlaces(): {
       { id: f.id, projectId, folderId: f.id, label: `${'\u2003'.repeat(depth)}${f.name}` },
       ...inside(projectId, f.id, depth + 1),
     ]);
-  return inOrder([...ready.projects.values()].filter((p) => p.workspaceId === workspaceId)).flatMap(
-    (p) => [{ id: p.id, projectId: p.id, folderId: null, label: p.name }, ...inside(p.id, null, 1)],
+  const own = [...ready.projects.values()].filter(
+    (p) => p.workspaceId === workspaceId && p.hostPeerId === null,
   );
+  return inOrder(own).flatMap((p) => [
+    { id: p.id, projectId: p.id, folderId: null, label: p.name },
+    ...inside(p.id, null, 1),
+  ]);
 }

@@ -25,17 +25,23 @@ import type { WorkspaceService } from './workspaces.ts';
 
 const base = { name: 'name', position: 'position' };
 
-const projectType: RecordType<Project> = {
+export const projectType: RecordType<Project> = {
   type: 'project',
   label: 'project',
   table: 'projects',
   schema: projectSchema,
-  columns: { ...base, workspaceId: 'workspace_id', description: 'description', auth: 'auth' },
+  columns: {
+    ...base,
+    workspaceId: 'workspace_id',
+    hostPeerId: 'host_peer_id',
+    description: 'description',
+    auth: 'auth',
+  },
   json: ['auth'],
   projectId: (project) => project.id,
 };
 
-const folderType: RecordType<Folder> = {
+export const folderType: RecordType<Folder> = {
   type: 'folder',
   label: 'folder',
   table: 'folders',
@@ -51,7 +57,7 @@ const folderType: RecordType<Folder> = {
   projectId: (folder) => folder.projectId,
 };
 
-const requestType: RecordType<RequestRecord> = {
+export const requestType: RecordType<RequestRecord> = {
   type: 'request',
   label: 'request',
   table: 'requests',
@@ -73,6 +79,24 @@ const requestType: RecordType<RequestRecord> = {
   json: ['params', 'pathVariables', 'headers', 'body', 'auth', 'settings'],
   projectId: (request) => request.projectId,
 };
+
+/** An example belongs to a project through its request. */
+export const exampleTypeFor = (records: RecordStore): RecordType<Example> => ({
+  type: 'example',
+  label: 'example',
+  table: 'examples',
+  schema: exampleSchema,
+  columns: {
+    ...base,
+    requestId: 'request_id',
+    request: 'request',
+    status: 'status',
+    statusText: 'status_text',
+    headers: 'headers',
+  },
+  json: ['request', 'headers'],
+  projectId: (example) => records.get(requestType, example.requestId, true).projectId,
+});
 
 interface Place {
   projectId: string;
@@ -105,22 +129,7 @@ export class LibraryService {
     this.#db = db;
     this.#records = records;
     this.#workspaces = workspaces;
-    this.#exampleType = {
-      type: 'example',
-      label: 'example',
-      table: 'examples',
-      schema: exampleSchema,
-      columns: {
-        ...base,
-        requestId: 'request_id',
-        request: 'request',
-        status: 'status',
-        statusText: 'status_text',
-        headers: 'headers',
-      },
-      json: ['request', 'headers'],
-      projectId: (example) => records.get(requestType, example.requestId, true).projectId,
-    };
+    this.#exampleType = exampleTypeFor(records);
   }
 
   /** Items inside something deleted are deleted with it, so only workspaces need a filter. */
@@ -150,7 +159,8 @@ export class LibraryService {
     return this.#records.transaction(() => {
       this.#requireWorkspace(workspaceId);
       const position = after(this.#records.list(projectType, { workspaceId }));
-      const fields = { workspaceId, name, description: '', auth: emptyAuth.none, position };
+      const place = { workspaceId, hostPeerId: null, position };
+      const fields = { ...place, name, description: '', auth: emptyAuth.none };
       return this.#records.create(projectType, fields, actor);
     });
   }
@@ -188,6 +198,13 @@ export class LibraryService {
   updateAuth(item: { type: 'project' | 'folder'; id: string }, auth: Auth, actor: Actor): void {
     if (item.type === 'project') this.#records.update(projectType, item.id, { auth }, actor);
     else this.#records.update(folderType, item.id, { auth }, actor);
+  }
+
+  /** Who shares a project with us, or null if it is our own. */
+  hostOf(projectId: string | null): string | null {
+    return projectId === null
+      ? null
+      : (this.#records.find(projectType, projectId)?.hostPeerId ?? null);
   }
 
   /** Where a request is, or undefined if it was deleted. */
@@ -349,7 +366,7 @@ export class LibraryService {
     const copyName = (name: string) => `${name.slice(0, 195)} copy`;
     if (ref.type === 'project') {
       const { id, name, ...source } = this.#records.get(projectType, ref.id);
-      const fields = { ...source, name: copyName(name), position: 0 };
+      const fields = { ...source, hostPeerId: null, name: copyName(name), position: 0 };
       const copy = this.#records.create(projectType, fields, actor);
       this.#copyChildren({ projectId: id, folderId: null }, copy.id, null, actor);
       this.#copyVariables({ projectId: id, environmentId: null }, copy.id, null, actor);

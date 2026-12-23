@@ -12,6 +12,7 @@ export const tabSchema = z.object({
     'globals',
     'cookies',
     'settings',
+    'network',
   ]),
   /** Null for a request that has not been saved yet, and for kinds without a record. */
   recordId: z.uuid().nullable(),

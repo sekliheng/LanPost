@@ -97,6 +97,7 @@ export function projectOfTab({ kind, recordId, projectId }: Tab): string | null 
     globals: () => null,
     cookies: () => null,
     settings: () => null,
+    network: () => null,
   }[kind]();
   return found && projects.has(found) ? found : null;
 }

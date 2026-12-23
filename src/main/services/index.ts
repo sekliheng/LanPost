@@ -6,6 +6,8 @@ import { HistoryService } from './history.ts';
 import { LibraryService } from './library.ts';
 import { LocalValues, type Encryptor } from './localValues.ts';
 import { RecordStore, type Actor } from './recordStore.ts';
+import { PeerService } from './peers.ts';
+import { SharedProjects } from './sharedProjects.ts';
 import { SettingsService } from './settings.ts';
 import { TabService } from './tabs.ts';
 import { VariableService } from './variables.ts';
@@ -22,6 +24,8 @@ export interface Services {
   cookies: CookieService;
   tabs: TabService;
   history: HistoryService;
+  peers: PeerService;
+  sharedProjects: SharedProjects;
 }
 
 export function createServices(db: Db, encryptor: Encryptor): Services {
@@ -44,5 +48,7 @@ export function createServices(db: Db, encryptor: Encryptor): Services {
     cookies: new CookieService(db, events, encryptor, localActor),
     tabs: new TabService(db),
     history: new HistoryService(db, events),
+    peers: new PeerService(db, encryptor, localActor.deviceId),
+    sharedProjects: new SharedProjects(db, records, localValues),
   };
 }

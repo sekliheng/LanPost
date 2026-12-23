@@ -95,7 +95,9 @@ describe('the tree', () => {
   it('nests folders, requests and examples in order', () => {
     const records: Records = {
       ...empty,
-      projects: new Map([['p', { ...meta('p'), workspaceId: 'w', auth: { type: 'none' } }]]),
+      projects: new Map([
+        ['p', { ...meta('p'), workspaceId: 'w', hostPeerId: null, auth: { type: 'none' } }],
+      ]),
       folders: new Map([
         [
           'f',

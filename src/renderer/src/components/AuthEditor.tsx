@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useId, useState, type ReactNode } from 'react';
 import {
   authLabels,
   effectiveAuth,
@@ -18,6 +18,8 @@ import { Autocomplete } from './Autocomplete.tsx';
 import { SecretField } from './SecretField.tsx';
 import { Button, inputStyle } from './ui.tsx';
 
+const ReadOnlyContext = createContext(false);
+
 const types: AuthType[] = ['inherit', 'none', 'basic', 'bearer', 'apikey', 'oauth2'];
 
 const secretOf = (auth: Auth | undefined, type: AuthType): SecretText | undefined => {
@@ -36,6 +38,7 @@ export function AuthEditor({
   place,
   canInherit = true,
   verifyTls = true,
+  isReadOnly = false,
 }: {
   auth: Auth;
   /** What the saved record holds. */
@@ -45,6 +48,8 @@ export function AuthEditor({
   place: { projectId: string | null; folderId: string | null };
   canInherit?: boolean;
   verifyTls?: boolean;
+  /** Someone else’s settings. Passwords can still be filled in for this computer. */
+  isReadOnly?: boolean;
 }) {
   const typeId = useId();
   // Settings of other types are remembered, so trying another type does not lose them.
@@ -60,78 +65,86 @@ export function AuthEditor({
         label={label}
         value={value}
         saved={secretOf(saved, auth.type)}
+        isReadOnly={isReadOnly}
         onChange={(next) => onChange(apply(next))}
       />
     </Field>
   );
 
   return (
-    <div className="flex max-w-xl flex-col gap-3">
-      <div className="flex items-center gap-3">
-        <label htmlFor={typeId} className="w-28 shrink-0 text-muted">
-          Type
-        </label>
-        <select
-          id={typeId}
-          value={auth.type}
-          onChange={(event) => {
-            const type = types.find((t) => t === event.target.value);
-            if (type) choose(type);
-          }}
-          className={`${inputStyle} w-52`}
-        >
-          {types
-            .filter((type) => canInherit || type !== 'inherit')
-            .map((type) => (
-              <option key={type} value={type}>
-                {authLabels[type]}
-              </option>
-            ))}
-        </select>
+    <ReadOnlyContext value={isReadOnly}>
+      <div className="flex max-w-xl flex-col gap-3">
+        <div className="flex items-center gap-3">
+          <label htmlFor={typeId} className="w-28 shrink-0 text-muted">
+            Type
+          </label>
+          <select
+            id={typeId}
+            disabled={isReadOnly}
+            value={auth.type}
+            onChange={(event) => {
+              const type = types.find((t) => t === event.target.value);
+              if (type) choose(type);
+            }}
+            className={`${inputStyle} w-52`}
+          >
+            {types
+              .filter((type) => canInherit || type !== 'inherit')
+              .map((type) => (
+                <option key={type} value={type}>
+                  {authLabels[type]}
+                </option>
+              ))}
+          </select>
+        </div>
+        {auth.type === 'inherit' && <InheritedAuth place={place} />}
+        {auth.type === 'none' && <p className="text-muted">No auth is sent.</p>}
+        {auth.type === 'basic' && (
+          <>
+            <TextField
+              label="User name"
+              value={auth.username}
+              onChange={(username) => onChange({ ...auth, username })}
+            />
+            {secret('Password', auth.password, (password) => ({ ...auth, password }))}
+          </>
+        )}
+        {auth.type === 'bearer' && secret('Token', auth.token, (token) => ({ ...auth, token }))}
+        {auth.type === 'apikey' && (
+          <>
+            <TextField
+              label="Name"
+              value={auth.key}
+              onChange={(key) => onChange({ ...auth, key })}
+            />
+            {secret('Value', auth.value, (value) => ({ ...auth, value }))}
+            <ChoiceField
+              label="Send as"
+              value={auth.in}
+              options={{ header: 'Header', query: 'Query param' }}
+              onChange={(next) => onChange({ ...auth, in: next })}
+            />
+          </>
+        )}
+        {auth.type === 'oauth2' && (
+          <>
+            <OAuthFields auth={auth} onChange={onChange}>
+              {secret('Client secret', auth.clientSecret, (clientSecret) => ({
+                ...auth,
+                clientSecret,
+              }))}
+            </OAuthFields>
+            <OAuthToken auth={auth} projectId={place.projectId} verifyTls={verifyTls} />
+          </>
+        )}
+        {secretOf(auth, auth.type) && (
+          <p className="text-xs text-muted">
+            What you type in a masked field is encrypted and stays on this computer. To use a
+            variable instead, enter its name, such as {'{{token}}'}.
+          </p>
+        )}
       </div>
-      {auth.type === 'inherit' && <InheritedAuth place={place} />}
-      {auth.type === 'none' && <p className="text-muted">No auth is sent.</p>}
-      {auth.type === 'basic' && (
-        <>
-          <TextField
-            label="User name"
-            value={auth.username}
-            onChange={(username) => onChange({ ...auth, username })}
-          />
-          {secret('Password', auth.password, (password) => ({ ...auth, password }))}
-        </>
-      )}
-      {auth.type === 'bearer' && secret('Token', auth.token, (token) => ({ ...auth, token }))}
-      {auth.type === 'apikey' && (
-        <>
-          <TextField label="Name" value={auth.key} onChange={(key) => onChange({ ...auth, key })} />
-          {secret('Value', auth.value, (value) => ({ ...auth, value }))}
-          <ChoiceField
-            label="Send as"
-            value={auth.in}
-            options={{ header: 'Header', query: 'Query param' }}
-            onChange={(next) => onChange({ ...auth, in: next })}
-          />
-        </>
-      )}
-      {auth.type === 'oauth2' && (
-        <>
-          <OAuthFields auth={auth} onChange={onChange}>
-            {secret('Client secret', auth.clientSecret, (clientSecret) => ({
-              ...auth,
-              clientSecret,
-            }))}
-          </OAuthFields>
-          <OAuthToken auth={auth} projectId={place.projectId} verifyTls={verifyTls} />
-        </>
-      )}
-      {secretOf(auth, auth.type) && (
-        <p className="text-xs text-muted">
-          What you type in a masked field is encrypted and stays on this computer. To use a variable
-          instead, enter its name, such as {'{{token}}'}.
-        </p>
-      )}
-    </div>
+    </ReadOnlyContext>
   );
 }
 
@@ -173,10 +186,12 @@ function TextField({
   onChange: (value: string) => void;
   placeholder?: string;
 }) {
+  const isReadOnly = useContext(ReadOnlyContext);
   return (
     <Field label={label}>
       <Autocomplete
         aria-label={label}
+        readOnly={isReadOnly}
         placeholder={placeholder}
         value={value}
         onValueChange={onChange}
@@ -199,10 +214,12 @@ function ChoiceField<T extends string>({
   onChange: (value: T) => void;
 }) {
   const names = Object.keys(options) as T[];
+  const isReadOnly = useContext(ReadOnlyContext);
   return (
     <Field label={label}>
       <select
         aria-label={label}
+        disabled={isReadOnly}
         value={value}
         onChange={(event) => {
           const next = names.find((name) => name === event.target.value);

@@ -1,0 +1,193 @@
+import { createHash } from 'node:crypto';
+import { isOnlyReferences, type Auth, type SecretText } from '../../shared/auth.ts';
+import type { RecordMeta } from '../../shared/records.ts';
+import type { Body, FileRef, FormRow, RequestContent, Row } from '../../shared/requests.ts';
+import type { SharedItem, WireItem } from './protocol.ts';
+
+/**
+ * The only place that decides what leaves this computer. Every field is listed by hand, so a
+ * new one is not sent until it is added here, with a test.
+ */
+export function toWire(item: SharedItem): WireItem {
+  switch (item.type) {
+    case 'project': {
+      const { name, position, description, auth } = item.record;
+      const record = { ...metaOf(item.record), name, position, description, auth: authOf(auth) };
+      return { type: 'project', record };
+    }
+    case 'folder': {
+      const { name, position, projectId, parentId, description, auth } = item.record;
+      const fields = { name, position, projectId, parentId, description, auth: authOf(auth) };
+      return { type: 'folder', record: { ...metaOf(item.record), ...fields } };
+    }
+    case 'request': {
+      const { name, position, projectId, folderId } = item.record;
+      const fields = { name, position, projectId, folderId, ...contentOf(item.record) };
+      return { type: 'request', record: { ...metaOf(item.record), ...fields } };
+    }
+    case 'environment': {
+      const { name, position, projectId } = item.record;
+      return { type: 'environment', record: { ...metaOf(item.record), name, position, projectId } };
+    }
+    case 'variable': {
+      const { scope, projectId, environmentId, key, isSecret, enabled, position } = item.record;
+      if (scope === 'global' || projectId === null) {
+        throw new Error('A global variable must never be shared.');
+      }
+      const value = isSecret ? '' : item.record.value;
+      const fields = { scope, projectId, environmentId, key, value, isSecret, enabled, position };
+      return { type: 'variable', record: { ...metaOf(item.record), ...fields } };
+    }
+    case 'example': {
+      const { name, position, requestId, request, status, statusText } = item.record;
+      const headers = item.record.headers.map(([key, value]): [string, string] => [
+        key,
+        key.toLowerCase() === 'set-cookie' ? 'not shared' : value,
+      ]);
+      const fields = { name, position, requestId, status, statusText, headers };
+      const record = { ...metaOf(item.record), ...fields, request: contentOf(request) };
+      return { type: 'example', record, body: Buffer.from(item.body).toString('base64') };
+    }
+  }
+}
+
+const metaOf = ({ id, createdAt, updatedAt, updatedBy, revision }: RecordMeta) => ({
+  id,
+  createdAt,
+  updatedAt,
+  updatedBy,
+  revision,
+});
+
+const contentOf = (source: RequestContent): RequestContent => {
+  const { description, method, url, params, pathVariables, headers, body, auth } = source;
+  const { timeoutMs, followRedirects, verifyTls } = source.settings;
+  return {
+    description,
+    method,
+    url,
+    params: params.map(rowOf),
+    pathVariables: pathVariables.map((v) => ({
+      key: v.key,
+      value: v.value,
+      description: v.description,
+    })),
+    headers: headers.map(rowOf),
+    body: bodyOf(body),
+    auth: authOf(auth),
+    settings: { timeoutMs, followRedirects, verifyTls },
+  };
+};
+
+const rowOf = ({ id, enabled, key, value, description }: Row): Row => ({
+  id,
+  enabled,
+  key,
+  value,
+  description,
+});
+
+const formRowOf = (row: FormRow): FormRow => ({
+  ...rowOf(row),
+  kind: row.kind,
+  file: fileOf(row.file),
+});
+
+/** The name only, even if a path was stored by mistake. */
+const fileOf = (file: FileRef | null): FileRef | null =>
+  file && { fileId: file.fileId, fileName: file.fileName.split(/[\\/]/).at(-1) ?? '' };
+
+function bodyOf(body: Body): Body {
+  switch (body.type) {
+    case 'none':
+      return { type: 'none' };
+    case 'form-data':
+      return { type: 'form-data', rows: body.rows.map(formRowOf) };
+    case 'urlencoded':
+      return { type: 'urlencoded', rows: body.rows.map(rowOf) };
+    case 'raw':
+      return { type: 'raw', language: body.language, text: body.text };
+    case 'binary':
+      return { type: 'binary', file: fileOf(body.file) };
+    case 'graphql':
+      return { type: 'graphql', query: body.query, variables: body.variables };
+  }
+}
+
+/** The ID tells that there is a secret, so the other person can enter their own. */
+const secretOf = ({ text, secretId }: SecretText): SecretText => ({
+  text: isOnlyReferences(text) ? text : '',
+  secretId,
+});
+
+function authOf(auth: Auth): Auth {
+  switch (auth.type) {
+    case 'none':
+      return { type: 'none' };
+    case 'inherit':
+      return { type: 'inherit' };
+    case 'basic':
+      return { type: 'basic', username: auth.username, password: secretOf(auth.password) };
+    case 'bearer':
+      return { type: 'bearer', token: secretOf(auth.token) };
+    case 'apikey':
+      return { type: 'apikey', key: auth.key, value: secretOf(auth.value), in: auth.in };
+    case 'oauth2': {
+      const { grant, authUrl, tokenUrl, clientId, scope, clientAuth, redirectUri } = auth;
+      const clientSecret = secretOf(auth.clientSecret);
+      const fields = { grant, authUrl, tokenUrl, clientId, clientSecret, scope, clientAuth };
+      return { type: 'oauth2', ...fields, redirectUri };
+    }
+  }
+}
+
+/**
+ * Turns IDs of secrets and files into ones that only this sender's items can have. Without this,
+ * someone who knows the ID of our password, because we once shared a request with them, could
+ * send us a request that passes the password on to their own server.
+ */
+export function fromWire(item: WireItem, senderId: string): SharedItem {
+  const own = (id: string): string => {
+    const hex = createHash('sha256').update(`${senderId}/${id}`).digest('hex');
+    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+  };
+  const secret = ({ text, secretId }: SecretText): SecretText => ({
+    text,
+    secretId: secretId && own(secretId),
+  });
+  const file = (ref: FileRef | null) => ref && { ...ref, fileId: own(ref.fileId) };
+  const ownAuth = (auth: Auth): Auth => {
+    if (auth.type === 'basic') return { ...auth, password: secret(auth.password) };
+    if (auth.type === 'bearer') return { ...auth, token: secret(auth.token) };
+    if (auth.type === 'apikey') return { ...auth, value: secret(auth.value) };
+    if (auth.type === 'oauth2') return { ...auth, clientSecret: secret(auth.clientSecret) };
+    return auth;
+  };
+  const ownBody = (body: Body): Body => {
+    if (body.type === 'binary') return { ...body, file: file(body.file) };
+    if (body.type !== 'form-data') return body;
+    return { ...body, rows: body.rows.map((row) => ({ ...row, file: file(row.file) })) };
+  };
+  const ownContent = <T extends RequestContent>(request: T): T => ({
+    ...request,
+    auth: ownAuth(request.auth),
+    body: ownBody(request.body),
+  });
+  const deletedAt = null;
+  switch (item.type) {
+    case 'project':
+      return { ...item, record: { ...item.record, auth: ownAuth(item.record.auth), deletedAt } };
+    case 'folder':
+      return { ...item, record: { ...item.record, auth: ownAuth(item.record.auth), deletedAt } };
+    case 'request':
+      return { ...item, record: { ...ownContent(item.record), deletedAt } };
+    case 'environment':
+      return { ...item, record: { ...item.record, deletedAt } };
+    case 'variable':
+      return { ...item, record: { ...item.record, deletedAt } };
+    case 'example': {
+      const record = { ...item.record, request: ownContent(item.record.request), deletedAt };
+      return { type: 'example', record, body: Buffer.from(item.body, 'base64') };
+    }
+  }
+}

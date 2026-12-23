@@ -32,6 +32,11 @@ export default {
   mac: {
     category: 'public.app-category.developer-tools',
     target: 'dmg',
+    // Without these, macOS blocks finding and reaching other computers.
+    extendInfo: {
+      NSLocalNetworkUsageDescription: `${APP_NAME} finds and connects to people on your network that you share projects with.`,
+      NSBonjourServices: ['_lanpost._tcp'],
+    },
     hardenedRuntime: hasCertificate,
     ...(hasCertificate ? {} : { identity: '-' }),
     files: [`!${sqlite}/prebuilds/win32*`],

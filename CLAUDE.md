@@ -31,7 +31,7 @@ Keep this list true as scripts change.
 | --- | --- |
 | `npm run dev` | Run the app with hot reload |
 | `npm run dev -- -- --profile=<name>` | Run with a separate data folder |
-| `npm run dev:two` | Run users A and B side by side (from phase 4) |
+| `npm run dev:two` | Run users A and B side by side |
 | `npm run typecheck` | Type-check main, preload, renderer and shared |
 | `npm run lint` | ESLint and Prettier check |
 | `npm test` | Vitest unit and integration tests |

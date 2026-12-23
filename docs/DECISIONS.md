@@ -60,3 +60,22 @@ Newest last. Each entry says what was chosen and why.
 45. **OAuth sign-in returns to a fixed address on this computer** (`http://127.0.0.1:53210/callback` by default), because most servers want it registered. The app listens there only during the sign-in and checks `state`.
 46. **An unsaved request uses the project in view**, or the only project. The environment menu can change this.
 47. **Variables, and the auth of projects and folders, save as you type.** Requests still save on request.
+
+## Phase 4
+
+48. **Shared projects are stored in the same tables as our own**, marked with the host's device ID. `RecordStore` refuses every local write to them, so no feature can change one by accident.
+49. **Host and peer compare revision and change time per item**, not a log. A reconnecting peer gets only what differs, also if the owner went back to a backup.
+50. **IDs of secrets and files are remapped per sender.** Otherwise someone could send a request that names one of our own secrets or files and have us send it. OAuth tokens are kept apart for the same reason.
+51. **A peer may only name projects that are new or came from them**, so they cannot write into our own project or someone else's.
+52. **Global variables apply to shared requests**, because the person sending sees the request. They are never sent to peers. Someone who shares a request can still refer to a global name, so the value reaches the server in that request's URL.
+53. **`Set-Cookie` values in examples are blanked** before sharing.
+54. **An invite code holds IPv4 addresses, port, fingerprint and a one-time token** for one project. Tokens are kept in memory as hashes, so restarting the app cancels open codes.
+55. **Default port 47321.** If it is taken, one of the next nine is used and shown.
+56. **Joining also needs LAN sharing to be on.** One switch decides whether the app uses the local network at all.
+57. **The whole fingerprint is shown for comparison**, not a shortened one that could be forged more easily.
+58. **A changed certificate blocks the connection until the user removes the device and pairs again.** Nothing is sent to the other device before its certificate is checked.
+59. **A request to join appears as a card that never takes the focus**, so nobody is let in by a key press meant for something else.
+60. **Shared projects appear in the workspace that was open when joining.** A workspace that holds some cannot be deleted before leaving them.
+61. **Values that look secret are held back in shared projects** until the user decides. The check knows common names and token formats, so it can miss a secret. Scripts are checked from phase 7, when they exist.
+62. **In development, discovery also runs on 127.0.0.1**, so two profiles on one computer find each other. Installed copies use the normal network only.
+63. **Unsigned macOS builds:** macOS ties local-network and keychain permission to the app's signature, so it may ask again after an update. This has to be checked by hand, because tests never use the real keychain.

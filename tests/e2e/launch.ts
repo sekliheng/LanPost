@@ -11,9 +11,14 @@ import {
   type Page,
 } from '@playwright/test';
 
+import type { PreloadApi } from '../../src/preload/api.ts';
+
 export { expect };
 
-type Launch = (profile?: string) => Promise<{ app: ElectronApplication; page: Page }>;
+type Launch = (
+  profile?: string,
+  name?: string,
+) => Promise<{ app: ElectronApplication; page: Page }>;
 type Serve = (handler: http.RequestListener) => Promise<string>;
 
 export const sidebar = (page: Page) => page.getByRole('navigation', { name: 'Projects' });
@@ -29,7 +34,7 @@ export const test = base.extend<{ folder: string; launch: Launch; serve: Serve }
   launch: async ({ folder }, use) => {
     const running = new Set<ElectronApplication>();
     const errors: string[] = [];
-    await use(async (profile = 'default') => {
+    await use(async (profile = 'default', name = 'Ann') => {
       const app = await _electron.launch({
         args: ['.', `--profile=${profile}`, '--use-mock-keychain'],
         // By default Playwright forces the light theme, which would hide the app's own choice.
@@ -41,6 +46,16 @@ export const test = base.extend<{ folder: string; launch: Launch; serve: Serve }
       const page = await app.firstWindow();
       page.setDefaultTimeout(10_000);
       page.on('pageerror', (error) => errors.push(error.message));
+      // Asked on the first launch only.
+      const isNew = await page.evaluate(async () => {
+        const answer = await (window as unknown as { api: PreloadApi }).api.getLan();
+        return answer.ok && answer.data.device.name === null;
+      });
+      if (isNew) {
+        await page.getByLabel('Your name').fill(name);
+        await page.getByRole('button', { name: 'Continue' }).click();
+        await expect(page.getByRole('dialog')).toHaveCount(0);
+      }
       await expect(sidebar(page)).toBeVisible();
       return { app, page };
     });

@@ -1,7 +1,8 @@
 import { Eye, EyeOff } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { emptySecret, isOnlyReferences, type SecretText } from '../../../shared/auth.ts';
 import { attempt } from '../lib/actions.ts';
+import { useIsSharedItem } from '../lib/sharing.ts';
 import { api, unwrap } from '../lib/api.ts';
 import { Autocomplete } from './Autocomplete.tsx';
 import { IconButton, inputStyle } from './ui.tsx';
@@ -73,10 +74,12 @@ export function SecretField({
   label,
   value,
   saved,
+  isReadOnly,
   onChange,
 }: {
   label: string;
   value: SecretText;
+  isReadOnly: boolean;
   /** The secret in the saved record, which must not change before the user saves. */
   saved: SecretText | undefined;
   onChange: (value: SecretText) => void;
@@ -85,12 +88,35 @@ export function SecretField({
   const { secretId } = value;
   const text = secretId === null ? value.text : known?.id === secretId ? known.text : undefined;
 
+  // In someone else's item, the value is kept for the owner's field, not as a change to it.
+  const isOwners =
+    useIsSharedItem() && secretId !== null && (saved === undefined || saved.secretId === secretId);
+  const [isMissing, setMissing] = useState(false);
+  useEffect(() => {
+    if (secretId === null) return;
+    let isCurrent = true;
+    attempt(async () => {
+      const found = await unwrap(api.getKnownSecrets([secretId]));
+      if (isCurrent) setMissing(!found.includes(secretId));
+    });
+    return () => {
+      isCurrent = false;
+    };
+  }, [secretId]);
+
   const change = (next: string) => {
+    if (isOwners) {
+      setKnown({ id: secretId, text: next });
+      setMissing(next === '');
+      attempt(() => unwrap(api.setSecret({ secretId, value: next })));
+      return;
+    }
     if (next === '') return onChange(emptySecret);
     if (isOnlyReferences(next)) return onChange({ text: next, secretId: null });
     const canReplace = secretId !== null && madeHere.has(secretId) && secretId !== saved?.secretId;
     const id = canReplace ? secretId : crypto.randomUUID();
     madeHere.add(id);
+    setMissing(false);
     setKnown({ id, text: next });
     attempt(() => unwrap(api.setSecret({ secretId: id, value: next })));
     onChange({ text: '', secretId: id });
@@ -105,7 +131,9 @@ export function SecretField({
     <MaskedInput
       label={label}
       text={text}
-      isSaved={secretId !== null}
+      isSaved={secretId !== null && !isMissing}
+      placeholder={secretId !== null ? 'Add your own value' : ''}
+      readOnly={isReadOnly && !isOwners}
       onChange={change}
       load={load}
       className={inputStyle}

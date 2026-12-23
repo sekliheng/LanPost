@@ -26,6 +26,8 @@ export type Workspace = z.infer<typeof workspaceSchema>;
 
 export const projectSchema = named.extend({
   workspaceId: z.uuid(),
+  /** Set if this is a copy of a project that someone else shares with us. */
+  hostPeerId: z.uuid().nullable(),
   description: z.string(),
   auth: authSchema,
 });
@@ -96,6 +98,7 @@ const change = <T extends string, S extends z.ZodType>(type: T, record: S) =>
   z.object({
     recordType: z.literal(type),
     operation: changeOperationSchema,
+    /** Place in the change log. 0 for copies of what someone else shares. */
     seq: z.number().int(),
     record,
   });

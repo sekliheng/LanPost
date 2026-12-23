@@ -58,6 +58,7 @@ export function installMenu(send: (command: Command) => void): void {
           command('Show or Hide Console', 'toggle-console', 'CmdOrCtrl+J'),
           command('Move Response Beside or Below', 'toggle-layout'),
           command('Cookies', 'open-cookies'),
+          command('Network', 'open-network'),
           line,
           { role: 'resetZoom' },
           { role: 'zoomIn' },

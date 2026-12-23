@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { FileRef } from '../../../shared/requests.ts';
 import { attempt } from '../lib/actions.ts';
 import { api, unwrap } from '../lib/api.ts';
+import { useIsSharedItem } from '../lib/sharing.ts';
 import { Button } from './ui.tsx';
 
 /** Shows a chosen file by name. Only main knows where it is. */
@@ -16,6 +17,7 @@ export function FileField({
 }) {
   const [isKnown, setKnown] = useState(true);
   const fileId = file?.fileId;
+  const isShared = useIsSharedItem();
 
   useEffect(() => {
     if (!fileId) return;
@@ -31,10 +33,13 @@ export function FileField({
 
   const choose = () =>
     attempt(async () => {
-      const chosen = await unwrap(api.chooseFile({}));
+      const chosen = await unwrap(
+        // In someone else's request, this is our file for the owner's field, not a change to it.
+        api.chooseFile(isShared && fileId ? { fileId } : {}),
+      );
       if (!chosen) return;
       setKnown(true);
-      onChange(chosen);
+      if (chosen.fileId !== fileId) onChange(chosen);
     });
 
   return (

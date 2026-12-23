@@ -13,7 +13,7 @@ export function NoticeArea() {
   }, [notice]);
 
   return (
-    <div role="status" className="fixed bottom-9 left-1/2 z-30 -translate-x-1/2">
+    <div role="status" className="fixed bottom-9 left-1/2 z-60 -translate-x-1/2">
       {notice && (
         <div className="flex max-w-lg items-center gap-3 rounded-md border border-line bg-raised py-2 pr-2 pl-3 shadow-lg">
           <span className={notice.tone === 'error' ? 'text-danger' : ''}>{notice.message}</span>

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { DEFAULT_LAN_PORT } from './lan.ts';
 import { fileRefSchema } from './requests.ts';
 
 export const themeSchema = z.enum(['system', 'light', 'dark']);
@@ -40,6 +41,8 @@ export const settingsSchema = z.object({
   proxy: proxySchema,
   caCertificates: z.array(fileRefSchema),
   clientCertificates: z.array(clientCertificateSchema),
+  lanEnabled: z.boolean(),
+  lanPort: z.number().int().min(1024, 'Use a port from 1024 to 65535.').max(65_535),
 });
 export type Settings = z.infer<typeof settingsSchema>;
 
@@ -60,4 +63,6 @@ export const defaultSettings: Settings = {
   },
   caCertificates: [],
   clientCertificates: [],
+  lanEnabled: false,
+  lanPort: DEFAULT_LAN_PORT,
 };

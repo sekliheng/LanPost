@@ -1,14 +1,12 @@
-import { Braces, FolderTree, History, Settings, type LucideIcon } from 'lucide-react';
-import { openSettings } from '../lib/actions.ts';
+import { Braces, FolderTree, History, Network, Settings, type LucideIcon } from 'lucide-react';
+import { openPage, openSettings } from '../lib/actions.ts';
 import { useTabs } from '../stores/tabs.ts';
 import { useUi } from '../stores/ui.ts';
 import { Tooltip } from './ui.tsx';
 
 export function IconRail() {
   const view = useUi((s) => s.sidebarView);
-  const isSettings = useTabs(
-    (s) => s.tabs.find((t) => t.id === s.activeTabId)?.kind === 'settings',
-  );
+  const kind = useTabs((s) => s.tabs.find((t) => t.id === s.activeTabId)?.kind);
   return (
     <div className="flex w-12 shrink-0 flex-col items-center gap-1 border-r border-line bg-panel py-2">
       <RailButton
@@ -29,8 +27,19 @@ export function IconRail() {
         active={view === 'history'}
         onClick={() => useUi.setState({ sidebarView: 'history' })}
       />
+      <RailButton
+        icon={Network}
+        label="Network"
+        active={kind === 'network'}
+        onClick={() => openPage('network')}
+      />
       <div className="flex-1" />
-      <RailButton icon={Settings} label="Settings" active={isSettings} onClick={openSettings} />
+      <RailButton
+        icon={Settings}
+        label="Settings"
+        active={kind === 'settings'}
+        onClick={openSettings}
+      />
     </div>
   );
 }

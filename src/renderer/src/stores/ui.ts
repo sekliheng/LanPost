@@ -14,12 +14,14 @@ export type OpenDialog =
       title: string;
       initial: string;
       confirm: string;
+      warning?: string;
       /** The dialog stays open and shows the message if this throws. */
       submit: (name: string) => Promise<void>;
     }
   | { kind: 'confirm'; title: string; message: string; confirm: string; run: () => void }
   | { kind: 'save-request'; tabId: string; then?: () => void }
   | { kind: 'close-tab'; tabId: string }
+  | { kind: 'share'; projectId: string }
   /** `cookie` is null for a new one. */
   | { kind: 'cookie'; workspaceId: string; cookie: Cookie | null }
   | { kind: 'palette' };
@@ -31,6 +33,8 @@ interface UiState {
   dialog: OpenDialog | undefined;
   sidebarView: SidebarView;
   isConsoleOpen: boolean;
+  /** The user has closed the question for a device name. It is asked again next time. */
+  isNameSkipped: boolean;
   /** The item the sidebar tree should bring into view. */
   revealed: string | undefined;
 }
@@ -40,6 +44,7 @@ export const useUi = create<UiState>(() => ({
   dialog: undefined,
   sidebarView: 'projects',
   isConsoleOpen: false,
+  isNameSkipped: false,
   revealed: undefined,
 }));
 

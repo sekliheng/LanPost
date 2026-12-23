@@ -1,5 +1,5 @@
 import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { networkInterfaces, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { app, BrowserWindow, dialog, nativeTheme, session, shell } from 'electron';
 import { APP_NAME, DEVELOPMENT_NAME, INTERNAL_NAME } from '../shared/app.ts';
@@ -16,6 +16,8 @@ import { createNetwork } from './http/network.ts';
 import { OAuthService } from './http/oauth.ts';
 import { HttpService } from './http/service.ts';
 import { registerIpc, sendToWindows } from './ipc/register.ts';
+import { startBonjour } from './lan/discovery.ts';
+import { LanService } from './lan/service.ts';
 import { installMenu } from './menu.ts';
 import { profileFolder, readProfile } from './profile.ts';
 import { lockDownWebContents, registerUiScheme, serveUi } from './security.ts';
@@ -94,14 +96,34 @@ function run(profile: string, isInBackground: boolean): void {
   const openBrowser = (url: string) => shell.openExternal(url);
   const oauth = new OAuthService({ services, network, bodies, openBrowser });
   const http = new HttpService(services, network, bodies, oauth);
-  app.on('will-quit', () => {
-    bodies.clear();
-    db.close();
+  // Tests stay on this computer. In development, two profiles on it can find each other.
+  const loopback = '127.0.0.1';
+  const lan = new LanService(services, {
+    bindAddress: isInBackground ? loopback : '0.0.0.0',
+    addresses: () => (isInBackground ? [loopback] : localAddresses()),
+    startDiscovery: startBonjour([
+      ...(isInBackground ? [] : [undefined]),
+      ...(app.isPackaged ? [] : [loopback]),
+    ]),
+  });
+  // Says goodbye to others, but does not keep the app from closing for long.
+  let isLeaving = false;
+  app.on('will-quit', (event) => {
+    event.preventDefault();
+    if (isLeaving) return;
+    isLeaving = true;
+    const limit = new Promise((resolve) => setTimeout(resolve, 1_500));
+    void Promise.race([lan.stop(), limit]).finally(() => {
+      bodies.clear();
+      db.close();
+      app.exit();
+    });
   });
 
   lockDownWebContents();
   serveUi(join(import.meta.dirname, '../renderer'));
-  registerIpc({ services, http, oauth, bodies, profile });
+  registerIpc({ services, http, oauth, bodies, profile, lan });
+  void lan.start();
   installMenu((command) => sendToWindows({ type: 'command', command }));
 
   nativeTheme.themeSource = services.settings.get().theme;
@@ -122,6 +144,16 @@ function run(profile: string, isInBackground: boolean): void {
     if (process.platform !== 'darwin') app.quit();
   });
 }
+
+/** This computer's IPv4 addresses on every network it is connected to. */
+const localAddresses = (): string[] =>
+  Object.values(networkInterfaces())
+    .flatMap((list) => list ?? [])
+    .filter(({ family, internal, address }) => {
+      // Without a network, systems make up an address that others cannot reach.
+      return family === 'IPv4' && !internal && !address.startsWith('169.254.');
+    })
+    .map(({ address }) => address);
 
 async function reportSmokeTest(window: BrowserWindow): Promise<void> {
   const shown = `document.body.innerText.includes('My workspace') ?? false`;

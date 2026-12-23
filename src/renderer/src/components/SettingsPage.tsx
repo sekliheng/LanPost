@@ -62,7 +62,7 @@ export function SettingsPage() {
   );
 }
 
-function Section({
+export function Section({
   id,
   title,
   help,
@@ -85,7 +85,7 @@ function Section({
 }
 
 /** Saves when you leave the field, so half-typed values never take effect. */
-function SavedField({
+export function SavedField({
   label,
   value,
   onSave,

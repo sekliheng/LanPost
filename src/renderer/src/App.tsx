@@ -7,6 +7,7 @@ import { Dialogs } from './components/Dialogs.tsx';
 import { EnvironmentSidebar } from './components/EnvironmentSidebar.tsx';
 import { HistorySidebar } from './components/HistorySidebar.tsx';
 import { IconRail } from './components/IconRail.tsx';
+import { LanDialogs } from './components/LanDialogs.tsx';
 import { NoticeArea } from './components/Notice.tsx';
 import { ProjectSidebar } from './components/ProjectSidebar.tsx';
 import { StatusBar } from './components/StatusBar.tsx';
@@ -15,7 +16,7 @@ import { Button } from './components/ui.tsx';
 import { followTabs, handleShortcut, runCommand, updateSettings } from './lib/actions.ts';
 import { api, messageOf } from './lib/api.ts';
 import { getReady, loadData, useReady } from './stores/data.ts';
-import { useUi } from './stores/ui.ts';
+import { notify, useUi } from './stores/ui.ts';
 
 async function startUp(): Promise<void> {
   await loadData();
@@ -70,6 +71,7 @@ function Shell() {
     window.addEventListener('keydown', handleShortcut, { capture: true });
     const stop = api.onEvent((event) => {
       if (event.type === 'command') runCommand(event.command);
+      if (event.type === 'notice') notify({ tone: event.tone, message: event.message });
     });
     return () => {
       window.removeEventListener('keydown', handleShortcut, { capture: true });
@@ -128,6 +130,7 @@ function Shell() {
       <StatusBar />
       <NoticeArea />
       <Dialogs />
+      <LanDialogs />
     </div>
   );
 }

@@ -1,5 +1,6 @@
 import { workspaceSchema, type Workspace } from '../../shared/records.ts';
 import { AppError } from './errors.ts';
+import { projectType } from './library.ts';
 import type { Actor, RecordStore, RecordType } from './recordStore.ts';
 
 const workspaceType: RecordType<Workspace> = {
@@ -39,6 +40,15 @@ export class WorkspaceService {
         throw new AppError(
           'not_allowed',
           'You need at least one workspace. Create another one first, then delete this one.',
+        );
+      }
+      const shared = this.#records
+        .list(projectType)
+        .filter((project) => project.workspaceId === id && project.hostPeerId !== null);
+      if (shared.length > 0) {
+        throw new AppError(
+          'not_allowed',
+          'This workspace holds projects that others share with you. Leave them first, then delete it.',
         );
       }
       return this.#records.delete(workspaceType, id, actor);

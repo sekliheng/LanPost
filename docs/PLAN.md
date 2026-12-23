@@ -145,20 +145,20 @@ No library in your list needs replacing. Planned additions, each checked again w
 
 Shares projects. Single documents follow in phase 5, when documents exist.
 
-- [ ] Device identity: name on first launch, key and certificate created and encrypted
-- [ ] LAN off by default; TLS WebSocket host on a configurable port
-- [ ] Protocol: version check, zod schemas, size and rate limits, heartbeat
-- [ ] Discovery by Bonjour, invite code, or IP and port
-- [ ] Pairing: accept or decline, fingerprint comparison on both screens, pinning, block on change
-- [ ] Share dialog with roles and a warning for likely secrets in URLs, headers, bodies, scripts and examples; checked again on later saves
-- [ ] Allow-list serializer; unfilled secrets shown as "add your own value"
-- [ ] "Shared with me", live updates, who is online and what they have open
-- [ ] Remove a person or stop sharing, effective immediately
-- [ ] Sending a shared request from the viewer's own computer
-- [ ] Network panel with firewall and permission help
-- [ ] `npm run dev:two`
+- [x] Device identity: name on first launch, key and certificate created and encrypted
+- [x] LAN off by default; TLS WebSocket host on a configurable port
+- [x] Protocol: version check, zod schemas, size and rate limits, heartbeat
+- [x] Discovery by Bonjour, invite code, or IP and port
+- [x] Pairing: accept or decline, fingerprint comparison on both screens, pinning, block on change
+- [x] Share dialog (viewer only until phase 5 adds editors) with a warning for likely secrets in URLs, headers, bodies, scripts and examples; checked again on later saves
+- [x] Allow-list serializer; unfilled secrets shown as "add your own value"
+- [x] "Shared with me", live updates, who is online and what they have open
+- [x] Remove a person or stop sharing, effective immediately
+- [x] Sending a shared request from the viewer's own computer
+- [x] Network panel with firewall and permission help
+- [x] `npm run dev:two`
 
-**Tests:** two real app processes: join by each method, live update under one second, viewer edit rejected by the host, access removed, wrong or changed certificate, expired and reused code, oversized and malformed messages. All traffic is recorded and searched for planted secrets.
+**Tests:** two real app processes for joining by code and from the list, live updates and removal; two hosts in one process, over real TLS sockets, for the rest: join by each method, live update under one second, viewer edit rejected by the host, access removed, wrong or changed certificate, expired and reused code, oversized and malformed messages. All traffic is recorded and searched for planted secrets.
 **Try it:** `npm run dev:two`, pair A and B, edit as A and watch B.
 
 ### Phase 5: LAN sharing, editing
