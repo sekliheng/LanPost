@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        os: [macos-latest, windows-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:
@@ -27,6 +27,7 @@ jobs:
       - run: npm ci
       # Each one is optional. See docs/RELEASING.md.
       - name: Read signing secrets
+        if: runner.os != 'Linux'
         shell: bash
         env:
           MAC: ${{ runner.os == 'macOS' }}
@@ -56,6 +57,7 @@ jobs:
           path: |
             dist/*.dmg
             dist/*.exe
+            dist/*.AppImage
           if-no-files-found: error
           retention-days: 30
 
@@ -68,6 +70,7 @@ jobs:
           - { os: macos-latest, from: macOS }
           - { os: macos-15-intel, from: macOS }
           - { os: windows-latest, from: Windows }
+          - { os: ubuntu-latest, from: Linux }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
@@ -79,7 +82,16 @@ jobs:
         with:
           name: installers-${{ matrix.from }}
           path: dist
-      - run: npm run test:installer
+      # The installed app connects to test servers, which need these.
+      - run: npm ci --ignore-scripts
+      - if: runner.os != 'Linux'
+        run: npm run test:installer
+      # There is no screen, and AppImages need fusermount.
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb fuse3
+          xvfb-run -a npm run test:installer
 
   release:
     if: github.ref_type == 'tag'
@@ -109,7 +121,10 @@ jobs:
           | Mac with Apple Silicon | \`mac-arm64.dmg\` |
           | Mac with Intel | \`mac-x64.dmg\` |
           | Windows 10 or 11, 64-bit | \`win-x64.exe\` |
+          | Linux, 64-bit | \`linux-x86_64.AppImage\` |
+
+          If you share projects with others, update everyone: different versions may not connect.
 
           Unless they were signed, macOS and Windows show a warning the first time. The [user guide](https://github.com/$GH_REPO/blob/$TAG/docs/USER_GUIDE.md#install) explains what to do.
           END
-          gh release create "$TAG" dist/*.dmg dist/*.exe --verify-tag --title "$TAG" --notes-file notes.md
+          gh release create "$TAG" dist/*.dmg dist/*.exe dist/*.AppImage --verify-tag --title "$TAG" --notes-file notes.md

@@ -1,6 +1,6 @@
 # LanPost
 
-Local-first desktop API client (macOS, Windows) with direct computer-to-computer sharing on the local network. No cloud, account, login or telemetry. "LanPost" is a working name.
+Local-first desktop API client (macOS, Windows, Linux) with direct computer-to-computer sharing on the local network. No cloud, account, login or telemetry. "LanPost" is a working name.
 
 - Phases and progress: `docs/PLAN.md`
 - Choices and reasons: `docs/DECISIONS.md`
@@ -42,8 +42,8 @@ Keep this list true as scripts change.
 | `npm test` | Vitest unit and integration tests |
 | `npm run test:e2e` | Playwright against the built app |
 | `npm run build` | Production bundles |
-| `npm run package` then `npm run test:package` | Unpacked app, then a check of its files and that it starts |
-| `npm run dist` then `npm run test:installer` | Installers for the current OS, then a check that they install and start |
+| `npm run package` then `npm run test:package` | Unpacked app, then a check of its files, and that it starts and connects |
+| `npm run dist` then `npm run test:installer` | Installers for the current OS, then a check that they install, start and connect |
 
 ## Layout
 

@@ -361,13 +361,13 @@ function PeerItem({ peer }: { peer: LanPeer }) {
 }
 
 function Help() {
-  const isMac = useReady((s) => s.info.platform === 'darwin');
+  const platform = useReady((s) => s.info.platform);
   const port = useReady((s) => s.lan.port ?? s.settings.lanPort);
   return (
     <Section id="network-help" title="If others cannot connect">
       <ul className="max-w-lg list-disc space-y-1.5 pl-4">
         <li>Both computers must be on the same network. Guest Wi-Fi often keeps devices apart.</li>
-        {isMac ? (
+        {platform === 'darwin' && (
           <>
             <li>
               macOS asks once whether {APP_NAME} may find devices on your local network. If you
@@ -378,7 +378,14 @@ function Help() {
               Settings, under Network, Firewall, Options.
             </li>
           </>
-        ) : (
+        )}
+        {platform === 'linux' && (
+          <li>
+            If a firewall is on, allow TCP port {port}, and UDP port 5353 for finding devices. With
+            ufw: sudo ufw allow {port}/tcp
+          </li>
+        )}
+        {platform === 'win32' && (
           <>
             <li>
               Windows asks once whether {APP_NAME} may communicate on networks. Allow private

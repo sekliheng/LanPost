@@ -44,3 +44,21 @@ jobs:
           name: test-results-${{ matrix.os }}
           path: test-results
           if-no-files-found: ignore
+
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run dist
+      # There is no screen, and AppImages need fusermount.
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb fuse3
+          xvfb-run -a npm run test:installer

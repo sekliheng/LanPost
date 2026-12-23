@@ -1,5 +1,5 @@
 import type { Db } from '../db/database.ts';
-import { AppError } from './errors.ts';
+import { AppError, storageHint } from './errors.ts';
 
 /** Encrypts text with a key held by the operating system. */
 export interface Encryptor {
@@ -58,7 +58,7 @@ export class LocalValues {
     if (!(await this.#encryptor.isAvailable())) {
       throw new AppError(
         'not_allowed',
-        'This was not saved, because your system’s secure storage is not available. Unlock your keychain, then try again.',
+        `This was not saved, because your system’s secure storage is not available. ${storageHint}`,
       );
     }
   }

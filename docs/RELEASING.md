@@ -7,13 +7,15 @@
 | macOS   | `LanPost-<version>-mac-arm64.dmg` (Apple Silicon) and `LanPost-<version>-mac-x64.dmg` (Intel) |
 | Windows | `LanPost-<version>-win-x64.exe`                                                               |
 
-Then `npm run test:installer` installs from there into a temporary folder, starts the app, and removes it. On a Mac, `npm run test:installer -- x64` tests the Intel version. Under Rosetta the first start can take over a minute.
+On Linux it makes `LanPost-<version>-linux-x86_64.AppImage`. This file can also be built on a Mac, but not started there: `npx electron-builder --config electron-builder.config.mjs --linux --publish never` after `npm run build`.
+
+Then `npm run test:installer` installs from there into a temporary folder, starts the app, lets it connect to local WebSocket, Socket.IO and MQTT servers, and removes it. On a Mac, `npm run test:installer -- x64` tests the Intel version. Under Rosetta the first start can take over a minute.
 
 Quit a running LanPost before testing the Windows installer: it installs over an existing copy for the same user, and the test removes it afterwards.
 
 ## On GitHub
 
-The **Installers** workflow runs when a tag such as `v1.0.0` is pushed, or by hand from the Actions page. It builds on macOS and Windows, then installs and starts the result on Apple Silicon, Intel and Windows. The installers are attached to the run for 30 days. For a tag, they are also put on a GitHub release, but only if all of those tests pass. Anyone who can see the repository can download them there.
+The **Installers** workflow runs when a tag such as `v1.0.0` is pushed, or by hand from the Actions page. It builds on macOS, Windows and Linux, then installs, starts and connects with the result on Apple Silicon, Intel, Windows and Linux. The installers are attached to the run for 30 days. For a tag, they are also put on a GitHub release, but only if all of those tests pass. Anyone who can see the repository can download them there.
 
 ## New version
 

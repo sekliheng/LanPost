@@ -1,7 +1,7 @@
 import { userInfo } from 'node:os';
 import { deviceNameSchema, type Role, type RootType } from '../../shared/lan.ts';
 import type { Db } from '../db/database.ts';
-import { AppError } from './errors.ts';
+import { AppError, storageHint } from './errors.ts';
 import type { Encryptor } from './localValues.ts';
 
 /** A device whose certificate the user has accepted. */
@@ -95,7 +95,7 @@ export class PeerService {
     if (!(await this.#encryptor.isAvailable())) {
       throw new AppError(
         'not_allowed',
-        'Your system’s secure storage is not available, so this device’s key cannot be kept safely. Unlock your keychain, then try again.',
+        `Your system’s secure storage is not available, so this device’s key cannot be kept safely. ${storageHint}`,
       );
     }
     const key = await this.#encryptor.encrypt(privateKey);

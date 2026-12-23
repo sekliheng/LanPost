@@ -24,14 +24,22 @@ function refuse(socket: Duplex, status: string, body: string): void {
   );
 }
 
-function feed(ws: WebSocket, rate: number, seconds: number): void {
+/** Calls back this often per second, with the next number each time. */
+export function countUp(rate: number, seconds: number, send: (n: number) => void) {
   const startedAt = Date.now();
   let sent = 0;
   const timer = setInterval(() => {
     const due = Math.min(((Date.now() - startedAt) / 1000) * rate, rate * seconds);
-    while (sent < due) ws.send(JSON.stringify({ n: ++sent, price: (sent * 7919) % 1000 }));
+    while (sent < due) send(++sent);
     if (sent >= rate * seconds) clearInterval(timer);
   }, 10);
+  return timer;
+}
+
+function feed(ws: WebSocket, rate: number, seconds: number): void {
+  const timer = countUp(rate, seconds, (n) =>
+    ws.send(JSON.stringify({ n, price: (n * 7919) % 1000 })),
+  );
   ws.on('close', () => clearInterval(timer));
 }
 

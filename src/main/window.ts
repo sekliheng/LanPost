@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { BrowserWindow, nativeTheme, screen } from 'electron';
+import { app, BrowserWindow, nativeTheme, screen } from 'electron';
 import { APP_NAME, UI_ORIGIN } from '../shared/app.ts';
 import { devServerUrl } from './security.ts';
 import type { SettingsService, WindowState } from './services/settings.ts';
@@ -29,6 +29,8 @@ export function createWindow(settings: SettingsService, isInBackground: boolean)
     title: APP_NAME,
     show: false,
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#15191c' : '#ffffff',
+    ...(process.platform === 'linux' &&
+      app.isPackaged && { icon: join(process.resourcesPath, 'icon.png') }),
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
     webPreferences: {
       preload: join(import.meta.dirname, '../preload/index.cjs'),
@@ -42,6 +44,8 @@ export function createWindow(settings: SettingsService, isInBackground: boolean)
       backgroundThrottling: !isInBackground,
     },
   });
+  // Tests send their own clicks. Those of whoever uses the computer would disturb them.
+  if (isInBackground) window.setIgnoreMouseEvents(true);
   if (saved?.maximized) window.maximize();
   window.once('ready-to-show', () => {
     if (isInBackground) window.showInactive();

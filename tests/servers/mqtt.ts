@@ -3,11 +3,12 @@ import http from 'node:http';
 import tls from 'node:tls';
 import { Aedes } from 'aedes';
 import { createWebSocketStream, WebSocketServer } from 'ws';
-import { TEST_TOKEN } from './websocket.ts';
+import { countUp, TEST_TOKEN } from './websocket.ts';
 
 /** What the broker does, for people who start it by hand. */
 export const mqttTopics: [topic: string, what: string][] = [
   ['clock', 'gets the time every second'],
+  ['feed', 'with {"rate": 1000, "seconds": 60} sends that many messages to feed/data'],
   ['closed/#', 'cannot be subscribed or published to'],
 ];
 export const mqttLogin = `Any name works without a password. The user “ann” needs “${TEST_TOKEN}”.`;
@@ -49,19 +50,26 @@ export async function createMqttBroker({
     handleProtocols: (offered) => (offered.has('mqtt') ? 'mqtt' : false),
   });
   sockets.on('connection', (ws, request) => broker.handle(createWebSocketStream(ws), request));
-  const publishTime = () =>
+  const publish = (topic: string, payload: string) =>
     broker.publish(
-      {
-        ...{ cmd: 'publish', topic: 'clock', payload: new Date().toISOString() },
-        ...{ qos: 0, retain: false, dup: false },
-      },
+      { ...{ cmd: 'publish', topic, payload }, ...{ qos: 0, retain: false, dup: false } },
       () => undefined,
     );
-  const clock = hasClock ? setInterval(publishTime, 1000) : undefined;
+  const clock = hasClock
+    ? setInterval(() => publish('clock', new Date().toISOString()), 1000)
+    : undefined;
+  let feed: ReturnType<typeof countUp> | undefined;
+  broker.on('publish', ({ topic, payload }) => {
+    if (topic !== 'feed') return;
+    const { rate, seconds } = JSON.parse(payload.toString()) as { rate: number; seconds: number };
+    clearInterval(feed);
+    feed = countUp(rate, seconds, (n) => publish('feed/data', `{"n":${n}}`));
+  });
   return {
     ...{ broker, server, web },
     close: async () => {
       clearInterval(clock);
+      clearInterval(feed);
       await new Promise<void>((resolve) => broker.close(() => resolve()));
       server.close();
       sockets.close();

@@ -10,3 +10,9 @@ export class AppError extends Error {
     this.code = code;
   }
 }
+
+/** What to do when secrets cannot be encrypted. */
+export const storageHint =
+  process.platform === 'linux'
+    ? 'Install and unlock GNOME Keyring or KWallet, then start the app again.'
+    : 'Unlock your keychain, then try again.';

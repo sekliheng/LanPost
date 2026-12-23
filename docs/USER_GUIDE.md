@@ -1,6 +1,6 @@
 # LanPost user guide
 
-Everything you make stays on your computer. LanPost goes online only when you send a request or sign in with OAuth, and to people on your local network if you turn sharing on. On Windows, use Ctrl where this guide says Cmd.
+Everything you make stays on your computer. LanPost goes online only when you send a request or sign in with OAuth, and to people on your local network if you turn sharing on. On Windows and Linux, use Ctrl where this guide says Cmd.
 
 [Install](#install) · [First request](#first-request) · [Variables](#variables) · [Sign-in and cookies](#sign-in-and-cookies) · [Import and export](#import-and-export) · [Scripts and runs](#scripts-and-runs) · [Share](#share-on-your-local-network) · [Problems](#problems) · [Keyboard](#keyboard) · [Your data](#your-data)
 
@@ -31,6 +31,19 @@ Run the `.exe` file. It installs for your own account and needs no administrator
 If the build is not signed, Windows may show **Windows protected your PC**. If you trust where the file came from, choose **More info**, then **Run anyway**. Smart App Control, on some Windows 11 computers, blocks unsigned apps without that choice. You then need a signed build.
 
 When you turn sharing on, the Windows Firewall asks whether LanPost may use your networks. Choose **Allow**, or others cannot connect to you. This can need an administrator. See [Problems](#problems) if you declined.
+
+### Linux, 64-bit
+
+The `.AppImage` file runs on most systems without installing. Make it executable, then start it:
+
+```bash
+chmod +x LanPost-*.AppImage
+./LanPost-*.AppImage
+```
+
+- **Secrets** need GNOME Keyring or KWallet. Without one, LanPost refuses to save passwords and secret variables, and sharing cannot be turned on. If you have GNOME Keyring but another desktop, start the app with `--password-store=gnome-libsecret`.
+- **Sandbox:** Chromium's extra sandbox needs a Linux feature that some systems block, among them Ubuntu 24.04 and later. The app then starts without that layer. Only allow it if you trust the servers you send requests to, or give the file an AppArmor profile that allows `userns`.
+- **Firewall:** if one is on, allow the TCP port shown under **Network**, and UDP port 5353 for finding devices.
 
 ## First request
 
@@ -80,7 +93,7 @@ The proxy in the settings is used for `ws://` and `wss://` only.
 
 ## Open connections
 
-A connection stays open while you use other tabs. In a shared project, others get the request and its saved messages. Each person connects from their own computer, and nobody sees your messages. For files, others only see the name.
+A connection stays open while you use other tabs. In a shared project, others get the request with its saved messages, events and subscriptions. Each person connects from their own computer, and nobody sees your messages. For files, others only see the name.
 
 The runner, Postman export and **Show as code** are for HTTP requests only.
 
@@ -155,6 +168,12 @@ Good to know:
 
 **Different versions.** Both people need versions that can talk to each other. Update the older one.
 
+**A connection is refused or closes at once.** The message above the list says why, and the last lines of the list hold the answer of the server.
+
+- **WebSocket:** check the path, the auth and the subprotocols.
+- **Socket.IO:** try another **Client version** under **Settings**. The path of the address is the namespace, not the handshake path.
+- **MQTT:** check the port, usually 1883 for `mqtt://` and 8883 for `mqtts://`, then the user name and password. If it stops as soon as someone else connects, two clients use the same client ID.
+
 **Secrets cannot be read.** This happens after moving your data to another computer or resetting the keychain. Enter them again.
 
 ## Keyboard
@@ -177,6 +196,7 @@ Good to know:
 | ------- | --------------------------------------- |
 | macOS   | `~/Library/Application Support/lanpost` |
 | Windows | `%APPDATA%\lanpost`                     |
+| Linux   | `~/.config/lanpost`                     |
 
 - **Backups:** the `backups` folder inside holds earlier copies of the database. If the database is damaged, LanPost offers to go back to one and keeps the damaged file.
 - **To another computer:** export each project as a backup file. Secrets are tied to this computer, so a copied folder would lose them.

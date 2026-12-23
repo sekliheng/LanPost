@@ -7,12 +7,8 @@ const sqlite = 'node_modules/better-sqlite3';
 const hasCertificate = Boolean(process.env.CSC_LINK || process.env.CSC_NAME);
 
 // Repeated for each system below: a list with only exclusions would add the whole project.
-const appFiles = [
-  'out/**',
-  'package.json',
-  `!${sqlite}/{deps,src,binding.gyp}`,
-  `!${sqlite}/prebuilds/linux*`,
-];
+const appFiles = ['out/**', 'package.json', `!${sqlite}/{deps,src,binding.gyp}`];
+const iconFile = { from: 'build/icon.png', to: 'icon.png' };
 
 /** @type {import('electron-builder').Configuration} */
 export default {
@@ -47,12 +43,22 @@ export default {
     // Notarized as well if the APPLE_ variables are set. See docs/RELEASING.md.
     hardenedRuntime: hasCertificate,
     ...(hasCertificate ? {} : { identity: '-' }),
-    files: [...appFiles, `!${sqlite}/prebuilds/win32*`],
+    files: [...appFiles, `!${sqlite}/prebuilds/{linux*,win32*}`],
   },
   win: {
     target: { target: 'nsis', arch: ['x64'] },
-    files: [...appFiles, `!${sqlite}/prebuilds/{darwin*,win32-arm64*}`],
+    files: [...appFiles, `!${sqlite}/prebuilds/{darwin*,linux*,win32-arm64*}`],
   },
+  linux: {
+    target: { target: 'AppImage', arch: ['x64'] },
+    category: 'Development',
+    // For the window. Other systems take it from the app itself.
+    extraResources: [iconFile],
+    files: [...appFiles, `!${sqlite}/prebuilds/{darwin*,win32*,linuxmusl*,linux-arm64*}`],
+  },
+  // Needs no FUSE library, and keeps Chromium's sandbox where the system allows it. The default
+  // always turns the sandbox off.
+  toolsets: { appimage: '1.0.3' },
   // Installs for one user, so it never needs an administrator. Data is kept when it is removed.
   nsis: { oneClick: true, perMachine: false, deleteAppDataOnUninstall: false },
 };

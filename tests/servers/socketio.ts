@@ -4,7 +4,7 @@ import { Server } from 'socket.io';
 // Version 2 has no types. What is used of it is described below.
 // @ts-expect-error -- see above
 import ServerV2 from 'socket.io-v2';
-import { TEST_TOKEN } from './websocket.ts';
+import { countUp, TEST_TOKEN } from './websocket.ts';
 
 /** What each server does, for people who start them by hand. */
 export const socketioEvents: [name: string, what: string][] = [
@@ -12,6 +12,7 @@ export const socketioEvents: [name: string, what: string][] = [
   ['silent', 'never acknowledges'],
   ['news', 'comes from the server right after connecting'],
   ['ask', 'makes the server send “question”, which asks for a reply'],
+  ['feed', 'with a rate and seconds, such as 1000 and 60, sends that many “tick” events'],
   ['leave', 'makes the server disconnect you'],
   ['/private', `a namespace that needs {"token": "${TEST_TOKEN}"}`],
 ];
@@ -49,6 +50,10 @@ function serve(io: IoServer, version: string): void {
       setTimeout(() => (reply as (text: string) => void)('sorry'), 1_300);
     });
     socket.on('ask', () => socket.emit('question', 'Are you there?', () => undefined));
+    socket.on('feed', (rate, seconds) => {
+      const timer = countUp(Number(rate), Number(seconds), (n) => socket.emit('tick', { n }));
+      socket.on('disconnect', () => clearInterval(timer));
+    });
     socket.on('leave', () => socket.disconnect(true));
   };
   io.on('connection', welcome('/'));

@@ -170,12 +170,12 @@ Each ends with typecheck, lint, all tests, trying the feature in the app, a comm
 
 ### Phase 4: Integration
 
-- [ ] Two-person tests for each type: sync, viewer refused, conflict, presence, activity, both on one broker
-- [ ] A recording of everything sent, to prove that no secret, path or log leaves the computer
-- [ ] Backup and restore of all types, and the generated API docs
-- [ ] Message rate and memory measured again for all three, and the accessibility check for the new screens
-- [ ] User guide and other docs
-- [ ] The packaged app connects with all three protocols, in the installer test on each system
+- [x] Two-person tests for each type: sync, viewer refused, conflict, presence, activity, both on one broker
+- [x] A recording of everything sent, to prove that no secret, path or log leaves the computer
+- [x] Backup and restore of all types, and the generated API docs
+- [x] Message rate and memory measured again for all three, and the accessibility check for the new screens
+- [x] User guide and other docs
+- [x] The packaged app connects with all three protocols, in the installer test on each system
 
 ## 7. What I cannot check here
 

@@ -166,3 +166,14 @@ The plan is in `docs/PLAN-REALTIME.md`.
 125. **When another client takes over the ID, the app does not reconnect**, or the two would push each other out forever. Version 3.1.1 does not tell the reason, so there the attempts end at the chosen limit.
 126. **The last will is left out of the history**, like messages.
 127. **Tests use Aedes, also for 5.0.** CI on macOS runs the shared part against Mosquitto too. Without Mosquitto installed those tests are skipped with a message.
+
+## WebSocket, Socket.IO and MQTT, phase 4
+
+128. **The packaged app is tested by connecting.** With `--smoke-test`, `--try=` names test servers, and the app sends a message to each and waits for it to come back. The libraries load only when used, so starting the app alone would not notice a missing one. `--try` does nothing without `--smoke-test`.
+129. **The wire test records every message between two copies of the app**, for each type, while both are connected and have sent messages. No secret, path, client ID or message content may be in it.
+
+## Linux
+
+130. **Linux gets an AppImage for x64**, with runtime 1.0.3 of electron-builder. It needs no FUSE 2 library, which new systems no longer have. The builder calls it a beta, but its default always turns off Chromium's sandbox. With 1.0.3, that only happens where the system blocks user namespaces, such as Ubuntu 24.04. The user guide says so.
+131. **Without a keyring, Linux counts as having no encryption.** Chromium would use a fixed key that is the same everywhere, so secrets are refused instead.
+132. **The screen tests do not run on Linux.** CI runs the unit and integration tests there, and starts the AppImage and lets it connect.

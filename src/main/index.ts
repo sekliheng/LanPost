@@ -16,6 +16,7 @@ import { createNetwork } from './http/network.ts';
 import { OAuthService } from './http/oauth.ts';
 import { RunnerService } from './http/runner.ts';
 import { ConnectionManager } from './realtime/manager.ts';
+import { tryConnection } from './realtime/smokeTest.ts';
 import { HttpService } from './http/service.ts';
 import { registerIpc, sendToWindows } from './ipc/register.ts';
 import { checkWindowsFirewall } from './lan/firewall.ts';
@@ -149,7 +150,7 @@ function run(profile: string, isInBackground: boolean): void {
   }
 
   const window = createWindow(services.settings, isInBackground);
-  if (isSmokeTest) void reportSmokeTest(window);
+  if (isSmokeTest) void reportSmokeTest(window, { services, connections });
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow(services.settings, isInBackground);
   });
@@ -168,10 +169,13 @@ const localAddresses = (): string[] =>
     })
     .map(({ address }) => address);
 
-async function reportSmokeTest(window: BrowserWindow): Promise<void> {
+async function reportSmokeTest(
+  window: BrowserWindow,
+  tools: Parameters<typeof tryConnection>[1],
+): Promise<void> {
   const shown = `document.body.innerText.includes('My workspace') ?? false`;
   let passed = false;
-  for (let tries = 0; tries < 60 && !passed; tries++) {
+  for (let tries = 0; tries < 240 && !passed; tries++) {
     await new Promise((resolve) => setTimeout(resolve, 250));
     passed = await window.webContents.executeJavaScript(shown).catch(() => false);
   }
@@ -179,8 +183,24 @@ async function reportSmokeTest(window: BrowserWindow): Promise<void> {
   else if (!(await canRunScripts())) {
     passed = false;
     console.log('Smoke test failed: a script did not run');
-  } else console.log('Smoke test passed');
+  } else passed = await canConnect(tools);
+  if (passed) console.log('Smoke test passed');
   app.exit(passed ? 0 : 1);
+}
+
+/** Talks to the test servers that are named with `--try=`. */
+async function canConnect(tools: Parameters<typeof tryConnection>[1]): Promise<boolean> {
+  const targets = process.argv.flatMap((arg) => (arg.startsWith('--try=') ? [arg.slice(6)] : []));
+  for (const target of targets) {
+    try {
+      await tryConnection(target, tools);
+      console.log(`Connected to ${target}`);
+    } catch (error) {
+      console.log(`Smoke test failed: ${target}: ${(error as Error).message}`);
+      return false;
+    }
+  }
+  return true;
 }
 
 /** Scripts run in a worker with WebAssembly, which packaging or signing could break. */
