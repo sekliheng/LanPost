@@ -16,3 +16,9 @@ npm run dev
 ```
 
 `npm run dev:two` starts two separate users side by side, for trying out sharing. `npm run dev:servers` starts local servers for WebSocket, Socket.IO and MQTT. All commands and rules are in [CLAUDE.md](CLAUDE.md), and technical choices in [docs/DECISIONS.md](docs/DECISIONS.md).
+
+## Contributors
+
+- [Sek Liheng](https://github.com/sekliheng): creator and maintainer
+
+Found a bug or have an idea? [Open an issue](https://github.com/sekliheng/LanPost/issues). Pull requests are welcome: `npm run typecheck`, `npm run lint`, `npm test` and `npm run test:e2e` should pass.
