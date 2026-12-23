@@ -134,9 +134,17 @@ export class UrlError extends Error {
 }
 
 /** Turns what was typed into the address to contact. */
-export function resolveUrl(typed: string, pathVariables: readonly PathVariable[]): URL {
+export function resolveUrl(
+  typed: string,
+  pathVariables: readonly PathVariable[],
+  kind: 'http' | 'ws' = 'http',
+): URL {
   const trimmed = typed.trim();
-  if (trimmed === '') throw new UrlError('Enter a URL to send the request to.');
+  if (trimmed === '') {
+    throw new UrlError(
+      kind === 'http' ? 'Enter a URL to send the request to.' : 'Enter a URL to connect to.',
+    );
+  }
 
   const { base, query } = splitUrl(trimmed);
   const start = pathStart(base);
@@ -150,9 +158,13 @@ export function resolveUrl(typed: string, pathVariables: readonly PathVariable[]
 
   let address = base.slice(0, start) + path + (query === undefined ? '' : `?${query}`);
   const scheme = /^([a-z][a-z0-9+.-]*):\/\//i.exec(address)?.[1]?.toLowerCase();
-  if (scheme === undefined) address = `http://${address}`;
-  else if (scheme !== 'http' && scheme !== 'https') {
-    throw new UrlError(`The URL starts with “${scheme}://”. Only http:// and https:// work here.`);
+  if (scheme === undefined) address = `${kind}://${address}`;
+  // A variable with the server's address is often shared with HTTP requests.
+  else if (kind === 'ws' && /^https?$/.test(scheme)) address = address.replace(/^http/i, 'ws');
+  else if (scheme !== kind && scheme !== `${kind}s`) {
+    throw new UrlError(
+      `The URL starts with “${scheme}://”. Only ${kind}:// and ${kind}s:// work here.`,
+    );
   }
 
   let url: URL;

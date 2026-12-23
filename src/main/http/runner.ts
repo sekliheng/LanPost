@@ -11,7 +11,9 @@ import {
   type RunResult,
   type RunState,
 } from '../../shared/runner.ts';
-import type { ScriptReport } from '../../shared/scripts.ts';
+import { typeLabels } from '../../shared/realtime/request.ts';
+import { badgeOf, typeOf } from '../../shared/requests.ts';
+import { emptyReport, type ScriptReport } from '../../shared/scripts.ts';
 import { AppError } from '../services/errors.ts';
 import type { ScriptInPlace } from '../services/scripts.ts';
 import { isFailed, RequestRun, type Pass, type RequestToRun, type RunTools } from './requestRun.ts';
@@ -70,7 +72,11 @@ export class RunnerService {
       .filter(({ request }) => chosen.has(request.id))
       .map(({ request, path }): Target => {
         const place = { projectId: request.projectId, folderId: request.folderId };
-        const scripts = library.scriptsFor(request, place);
+        // What is skipped runs no scripts, so nobody is asked about them.
+        const scripts =
+          typeOf(request) === 'http'
+            ? library.scriptsFor(request, place)
+            : { preRequest: [], test: [] };
         return {
           ...{ workspaceId, requestId: request.id, name: request.name, request, place, scripts },
           path,
@@ -129,7 +135,9 @@ export class RunnerService {
         const row = rows[Math.min(iteration, rows.length - 1)] ?? {};
         const pass = { iteration, iterationCount: iterations, data: new Map(Object.entries(row)) };
         for (const target of targets) {
-          if (delayMs > 0 && run.results.length > 0) await wait(delayMs, undefined, { signal });
+          const isSkipped = typeOf(target.request) !== 'http';
+          if (delayMs > 0 && !isSkipped && run.results.length > 0)
+            await wait(delayMs, undefined, { signal });
           const result = await this.#sendOne(runner, target, pass, run.results.length);
           // What was cut off halfway says nothing about the request.
           if (signal.aborted) break loop;
@@ -158,6 +166,15 @@ export class RunnerService {
     index: number,
   ): Promise<RunResult> {
     const { requestId, name, path, request } = target;
+    const type = typeOf(request);
+    if (type !== 'http') {
+      return {
+        ...{ index, iteration: pass.iteration + 1, requestId, name, path },
+        ...{ method: badgeOf(request), url: request.url, status: null, statusText: '' },
+        ...{ timeMs: 0, size: null, error: null, report: emptyReport(), isFailed: false },
+        skipped: `${typeLabels[type]} requests are not part of a run. Open it to connect.`,
+      };
+    }
     const executed = await runner.execute(target, pass);
     const { outcome, exchanges, timing, report } = executed;
     if (outcome.ok) this.#tools.bodies.discard(outcome.body);
@@ -173,6 +190,7 @@ export class RunnerService {
       error: outcome.ok ? null : `${outcome.failure.title} ${outcome.failure.detail}`.trim(),
       report: shortened(report),
       isFailed: isFailed(executed),
+      skipped: null,
     };
   }
 

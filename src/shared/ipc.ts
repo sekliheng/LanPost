@@ -37,6 +37,13 @@ import {
   runStateSchema,
 } from './runner.ts';
 import { scriptToApproveSchema } from './scripts.ts';
+import {
+  connectionSnapshotSchema,
+  connectionStatusSchema,
+  logEntrySchema,
+  messageDetailSchema,
+} from './realtime/connection.ts';
+import { outgoingSchema } from './realtime/request.ts';
 import { settingsSchema } from './settings.ts';
 import { savedTabsSchema } from './tabs.ts';
 import { codeTargetSchema } from './transfer/code.ts';
@@ -51,6 +58,8 @@ const byPeer = z.strictObject({ peerId: z.uuid() });
 const withRole = z.strictObject({ rootId: z.uuid(), role: roleSchema });
 const byRootAndPeer = z.strictObject({ rootId: z.uuid(), peerId: z.uuid() });
 
+const byTab = z.strictObject({ tabId: z.uuid() });
+const byMessage = byTab.extend({ seq: z.number().int() });
 const byRun = z.strictObject({ runId: z.uuid() });
 
 const report = z.array(reportEntrySchema);
@@ -199,6 +208,41 @@ export const ipcContract = {
       needsApproval,
     ]),
   },
+  /** Opens a connection that lasts. How it goes on is told by `connection` events. */
+  'connections:open': {
+    input: z.strictObject({
+      tabId: z.uuid(),
+      workspaceId: z.uuid(),
+      requestId: z.uuid().nullable(),
+      /** For a request that is not saved yet. */
+      projectId: z.uuid().nullable(),
+      request: requestContentSchema,
+    }),
+    output: noAnswer,
+  },
+  'connections:close': {
+    input: byTab.extend({
+      /** What to tell the server. */
+      code: z.number().int().optional(),
+      reason: z.string().max(500).optional(),
+    }),
+    output: noAnswer,
+  },
+  'connections:send': { input: byTab.extend({ message: outgoingSchema }), output: noAnswer },
+  /** Every log there is, for a window that has just opened. */
+  'connections:list': { input: nothing, output: z.array(connectionSnapshotSchema) },
+  /** Closes the connection and forgets its log. */
+  'connections:release': { input: byTab, output: noAnswer },
+  'connections:clear': { input: byTab, output: noAnswer },
+  /** Messages after `after` that contain a text, by their numbers. */
+  'connections:search': {
+    input: byTab.extend({ text: z.string().max(1_000), after: z.number().int() }),
+    output: z.array(z.number().int()),
+  },
+  'connections:message': { input: byMessage, output: messageDetailSchema },
+  /** Both ask where to save. They return the file name, or null if the user cancelled. */
+  'connections:saveMessage': { input: byMessage, output: z.string().nullable() },
+  'connections:export': { input: byTab, output: z.string().nullable() },
   'http:cancel': { input: z.strictObject({ sendId: z.uuid() }), output: noAnswer },
   /** Allows exactly these texts to run from now on. */
   'scripts:approve': {
@@ -430,6 +474,15 @@ export const appEventSchema = z.discriminatedUnion('type', [
     results: z.array(runResultSchema),
   }),
   z.object({ type: z.literal('cookies'), workspaceId: z.uuid() }),
+  z.object({
+    type: z.literal('connection'),
+    tabId: z.uuid(),
+    status: connectionStatusSchema,
+    added: z.array(logEntrySchema),
+    /** Anything older is gone. */
+    firstSeq: z.number().int(),
+    dropped: z.number().int(),
+  }),
   z.object({ type: z.literal('lan'), state: lanStateSchema }),
   z.object({ type: z.literal('notice'), tone: z.enum(['info', 'error']), message: z.string() }),
   z.object({ type: z.literal('command'), command: commandSchema }),

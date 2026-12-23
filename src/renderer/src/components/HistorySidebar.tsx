@@ -1,12 +1,13 @@
 import { Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { formatDuration } from '../../../shared/format.ts';
 import type { HistoryEntry } from '../../../shared/history.ts';
 import { attempt, openHistoryEntry } from '../lib/actions.ts';
 import { api, messageOf, unwrap } from '../lib/api.ts';
 import { dayName, timeFormat } from '../lib/dates.ts';
 import { activeWorkspace, useReady } from '../stores/data.ts';
 import { openDialog } from '../stores/ui.ts';
-import { Button, IconButton, inputStyle, methodColor, statusColor } from './ui.tsx';
+import { Button, IconButton, inputStyle, methodColor, shortUrl, statusColor } from './ui.tsx';
 
 export function HistorySidebar() {
   const workspaceId = useReady((s) => activeWorkspace(s).id);
@@ -94,12 +95,16 @@ export function HistorySidebar() {
 }
 
 function Entry({ entry }: { entry: HistoryEntry }) {
-  const { id, method, url, status, error, sentAt } = entry;
+  const { id, type, method, url, status, error, sentAt, durationMs } = entry;
+  const isLive = type !== 'http';
+  const result = isLive
+    ? (error ?? `Connected for ${formatDuration(durationMs ?? 0)}`)
+    : (status ?? error);
   return (
     <li className="group flex h-7 items-center rounded pr-1 hover:bg-hover">
       <button
         type="button"
-        title={`${method} ${url}\n${status ?? error} at ${timeFormat.format(sentAt)}`}
+        title={`${method} ${url}\n${result} at ${timeFormat.format(sentAt)}`}
         onClick={() => openHistoryEntry(id)}
         className="flex h-full min-w-0 flex-1 items-center gap-1.5 rounded px-2 text-left"
       >
@@ -108,9 +113,11 @@ function Entry({ entry }: { entry: HistoryEntry }) {
         >
           {method.slice(0, 5)}
         </span>
-        <span className="min-w-0 flex-1 truncate">{url.replace(/^https?:\/\//, '')}</span>
-        <span className={`text-[10px] font-bold ${status ? statusColor(status) : 'text-danger'}`}>
-          {status ?? 'ERR'}
+        <span className="min-w-0 flex-1 truncate">{shortUrl(url)}</span>
+        <span
+          className={`text-[10px] font-bold ${status ? statusColor(status) : error === null ? 'text-muted' : 'text-danger'}`}
+        >
+          {status ?? (error === null ? formatDuration(durationMs ?? 0) : 'ERR')}
         </span>
       </button>
       <IconButton

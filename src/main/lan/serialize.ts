@@ -11,6 +11,7 @@ import type {
   RequestData,
   Row,
 } from '../../shared/requests.ts';
+import type { Connection, Payload, SavedMessage } from '../../shared/realtime/request.ts';
 import type { SharedItem, WireItem } from './protocol.ts';
 
 /**
@@ -86,6 +87,7 @@ const contentOf = (source: RequestContent): RequestContent => ({
 
 const dataOf = (source: RequestData): RequestData => {
   const { description, method, url, params, pathVariables, headers, body, auth } = source;
+  const { connection, messages } = source;
   const { timeoutMs, followRedirects, verifyTls } = source.settings;
   return {
     description,
@@ -101,8 +103,36 @@ const dataOf = (source: RequestData): RequestData => {
     body: bodyOf(body),
     auth: authOf(auth),
     settings: { timeoutMs, followRedirects, verifyTls },
+    connection: connectionOf(connection),
+    messages: messages.map(messageOf),
   };
 };
+
+function connectionOf(connection: Connection): Connection {
+  switch (connection.type) {
+    case 'http':
+      return { type: 'http' };
+    case 'websocket': {
+      const { subprotocols, maxMessageMb, pingSeconds, retry } = connection;
+      const { enabled, maxAttempts } = retry;
+      const fields = { subprotocols, maxMessageMb, pingSeconds };
+      return { type: 'websocket', ...fields, retry: { enabled, maxAttempts } };
+    }
+  }
+}
+
+const messageOf = ({ type, id, name, payload }: SavedMessage): SavedMessage => ({
+  type,
+  id,
+  name,
+  payload: payloadOf(payload),
+});
+
+/** Of a file, only its name. */
+const payloadOf = (payload: Payload): Payload =>
+  payload.format === 'file'
+    ? { format: 'file', file: fileOf(payload.file) }
+    : { format: payload.format, text: payload.text };
 
 const rowOf = ({ id, enabled, key, value, description }: Row): Row => ({
   id,
@@ -231,17 +261,24 @@ function replaceIds(own: (id: string) => string) {
     if (source.type !== 'form-data') return source;
     return { ...source, rows: source.rows.map((row) => ({ ...row, file: file(row.file) })) };
   };
+  const messages = (source: readonly SavedMessage[]): SavedMessage[] =>
+    source.map((message) => {
+      const { payload } = message;
+      if (payload.format !== 'file') return message;
+      return { ...message, payload: { ...payload, file: file(payload.file) } };
+    });
   const content = <T extends RequestData>(request: T): T => ({
     ...request,
     auth: auth(request.auth),
     body: body(request.body),
+    messages: messages(request.messages),
   });
-  return { auth, body, content };
+  return { auth, body, messages, content };
 }
 
 /** Replaces the IDs in a change, and tells `own` about each one. */
 export function replaceEditIds(edit: Edit, own: (id: string) => string): Edit {
-  const { auth, body, content } = replaceIds(own);
+  const { auth, body, messages, content } = replaceIds(own);
   switch (edit.kind) {
     case 'createRequest':
       return { ...edit, content: content(edit.content) };
@@ -255,6 +292,7 @@ export function replaceEditIds(edit: Edit, own: (id: string) => string): Edit {
           ...changes,
           ...(changes.auth && { auth: auth(changes.auth) }),
           ...(changes.body && { body: body(changes.body) }),
+          ...(changes.messages && { messages: messages(changes.messages) }),
         },
       };
     }

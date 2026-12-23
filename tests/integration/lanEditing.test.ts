@@ -4,6 +4,7 @@ import { WebSocket } from 'ws';
 import { decodeInvite } from '../../src/main/lan/inviteCode.ts';
 import { AUTH_FIELD } from '../../src/main/services/localValues.ts';
 import type { Edit } from '../../src/shared/edits.ts';
+import { emptyConnections } from '../../src/shared/realtime/request.ts';
 import { emptyRequest, type RequestContent } from '../../src/shared/requests.ts';
 import { createProject, join, rawPeer, startUser, until, type User } from './lanHelpers.ts';
 
@@ -21,6 +22,8 @@ const update = (user: User, id: string, changes: Partial<RequestContent>) =>
     ...{ kind: 'updateRequest', id, changes },
     base: requestOf(user, id)?.revision ?? 1,
   });
+
+const savedMessage = (name: string) => ({ type: 'websocket', id: randomUUID(), name }) as const;
 
 /** Ann shares a project with one request with Bob, who may edit it. */
 async function shared(role: 'viewer' | 'editor' = 'editor') {
@@ -316,6 +319,68 @@ describe('the activity list', () => {
     a.services.library.rename(ref, 'New private name', a.me);
     expect(JSON.stringify(await b.lan.activity(project.id))).not.toContain('private');
     expect((await a.lan.activity(project.id)).length).toBeGreaterThan(seen.length);
+  });
+});
+
+describe('a WebSocket request', () => {
+  const file = { fileId: randomUUID(), fileName: '/Users/ann/PLANTED-folder/frame.bin' };
+  const live = {
+    ...emptyRequest('websocket'),
+    connection: emptyConnections.websocket,
+    url: 'ws://localhost/chat',
+    messages: [
+      { ...savedMessage('Hello'), payload: { format: 'json', text: '{"hi":1}' } },
+      { ...savedMessage('Frame'), payload: { format: 'file', file } },
+    ],
+  } satisfies RequestContent;
+
+  it('is shared with its messages, but only the name of a file', async () => {
+    const sent = vi.spyOn(WebSocket.prototype, 'send');
+    const { a, b, project } = await shared();
+    const { id } = addRequest(a, project.id, 'Chat', live);
+    const received = await until(() => requestOf(b, id));
+    expect(received).toMatchObject({
+      connection: live.connection,
+      messages: [live.messages[0], { name: 'Frame', payload: { file: { fileName: 'frame.bin' } } }],
+    });
+
+    // Bob changes one message, and Ann's file is still found on her computer.
+    a.services.localValues.setFilePath(file.fileId, '/Users/ann/PLANTED-folder/frame.bin');
+    const messages = received?.messages.map((m) => ({ ...m, name: `${m.name}!` })) ?? [];
+    const connection = { ...live.connection, subprotocols: 'chat.v1' };
+    await update(b, id, { messages, connection });
+    const now = requestOf(a, id);
+    expect(now).toMatchObject({ connection, messages: [{ name: 'Hello!' }, { name: 'Frame!' }] });
+    const payload = now?.messages[1]?.payload;
+    expect(payload?.format === 'file' && payload.file?.fileId).toBe(file.fileId);
+    expect(sent.mock.calls.map(([data]) => String(data)).join('\n')).not.toContain('PLANTED');
+  });
+
+  it('cannot be changed by a viewer, or become another type', async () => {
+    const viewing = await shared('viewer');
+    const { id } = addRequest(viewing.a, viewing.project.id, 'Chat', live);
+    await until(() => requestOf(viewing.b, id));
+    await expect(update(viewing.b, id, { messages: [] })).rejects.toThrow();
+    expect(requestOf(viewing.a, id)?.messages).toHaveLength(2);
+
+    const { a, b, request } = await shared();
+    await expect(update(b, request.id, { connection: live.connection })).rejects.toThrow('type');
+    expect(requestOf(a, request.id)?.connection.type).toBe('http');
+  });
+
+  it('merges changes to different parts, and reports the same part changed twice', async () => {
+    const { a, b, project } = await shared();
+    const { id } = addRequest(a, project.id, 'Chat', live);
+    await until(() => requestOf(b, id));
+    const edit = (changes: Partial<RequestContent>): Edit => ({
+      ...{ kind: 'updateRequest', id, base: 1, changes },
+    });
+    await a.lan.edit(edit({ connection: { ...live.connection, pingSeconds: 5 } }));
+    await b.lan.edit(edit({ messages: [] }));
+    expect(requestOf(a, id)).toMatchObject({ connection: { pingSeconds: 5 }, messages: [] });
+    await expect(a.lan.edit(edit({ messages: live.messages }))).rejects.toMatchObject({
+      code: 'conflict',
+    });
   });
 });
 

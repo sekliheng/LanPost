@@ -102,6 +102,9 @@ export function findInRequest(request: RequestData): SecretPlace[] {
     case 'none':
     case 'binary':
   }
+  for (const { name, payload } of request.messages) {
+    if (payload.format !== 'file' && hasSecretText(payload.text)) places.push(`Message “${name}”`);
+  }
   return places;
 }
 

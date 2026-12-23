@@ -367,12 +367,15 @@ describe('approval', () => {
     const { id: workspaceId = '' } = before.workspaces.list()[0] ?? {};
     const { id } = before.library.createProject(workspaceId, 'Imported', before.localActor);
     old.prepare('UPDATE projects SET test_script = ?').run('console.log(1)');
-    const history = { workspaceId, requestId: null, sentAt: 1, method: 'GET', url: 'http://h/' };
-    const outcome = { status: 200, error: null, durationMs: 1, sizeBytes: 1 };
-    before.history.add({ ...history, ...outcome }, emptyRequest(), before.localActor);
-    old.exec(
-      "UPDATE history SET request = json_remove(request, '$.testScript', '$.preRequestScript')",
-    );
+    // As that version wrote it: without scripts, and without a type.
+    const { testScript, preRequestScript, connection, messages, ...content } = emptyRequest();
+    expect([testScript, preRequestScript, connection.type, messages]).toEqual(['', '', 'http', []]);
+    old
+      .prepare(
+        `INSERT INTO history (id, created_at, updated_at, updated_by, revision, workspace_id, method, url, request)
+         VALUES (?, 1, 1, 'me', 1, ?, 'GET', 'http://h/', ?)`,
+      )
+      .run(crypto.randomUUID(), workspaceId, JSON.stringify(content));
     old.close();
 
     const {
@@ -415,6 +418,21 @@ describe('the runner', () => {
     expect(runner.write(runId, 'csv').text.split('\r\n')).toHaveLength(8);
     runner.release(runId);
     expect(() => runner.write(runId, 'csv')).toThrow('gone');
+  });
+
+  it('leaves out what is connected instead of sent, and says so', async () => {
+    const { library, me, folder, project, runner, run, seen } = await nested();
+    const place = { projectId: project.id, folderId: folder.id };
+    const live = { ...emptyRequest('websocket'), url: 'ws://h/', testScript: 'nonsense(' };
+    library.createRequest(place, 'Chat', live, me);
+    const item = { type: 'folder', id: folder.id } as const;
+    const { state, results, runId } = await run({ item });
+    expect(state).toBe('done');
+    expect(seen).toHaveLength(1);
+    expect(results[1]).toMatchObject({ name: 'Chat', method: 'WS', isFailed: false });
+    expect(results[1]?.skipped).toContain('WebSocket requests are not part of a run');
+    expect(runner.write(runId, 'csv').text).toContain('Skipped');
+    expect(runner.write(runId, 'json').text).toContain('"skippedRequests": 1');
   });
 
   it('keeps local variables for the whole run, and data below them', async () => {

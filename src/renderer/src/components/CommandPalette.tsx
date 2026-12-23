@@ -3,12 +3,22 @@ import { FileText } from 'lucide-react';
 import { useState } from 'react';
 import type { Command } from '../../../shared/ipc.ts';
 import type { RequestRecord } from '../../../shared/records.ts';
-import { openRecord, runCommand, shortcutText, switchWorkspace } from '../lib/actions.ts';
+import { badgeOf } from '../../../shared/requests.ts';
+import { requestTypes } from '../../../shared/realtime/request.ts';
+import {
+  newRequestLabel,
+  openNew,
+  openRecord,
+  runCommand,
+  shortcutText,
+  switchWorkspace,
+} from '../lib/actions.ts';
 import { activeWorkspace, inOrder, useReady } from '../stores/data.ts';
 import { closeDialog, type OpenDialog } from '../stores/ui.ts';
 import { methodColor } from './ui.tsx';
 
 const MAX_REQUESTS = 50;
+const liveTypes = requestTypes.filter((type) => type !== 'http');
 
 const commands: [Command, string][] = [
   ['new-tab', 'New request'],
@@ -40,8 +50,9 @@ export function CommandPalette() {
   // Thousands of items would make typing slow, so requests are narrowed down first.
   const words = search.toLowerCase().split(/\s+/);
   const requests = [...ready.requests.values()]
-    .filter(({ projectId, method, name, url }) => {
-      const text = `${method} ${name} ${url}`.toLowerCase();
+    .filter((request) => {
+      const { projectId, name, url } = request;
+      const text = `${badgeOf(request)} ${name} ${url}`.toLowerCase();
       return projects.has(projectId) && words.every((word) => text.includes(word));
     })
     .slice(0, MAX_REQUESTS);
@@ -84,6 +95,16 @@ export function CommandPalette() {
             >
               <span className="flex-1">{label}</span>
               <kbd className="font-sans text-xs text-muted">{shortcutText(command)}</kbd>
+            </Palette.Item>
+          ))}
+          {liveTypes.map((type) => (
+            <Palette.Item
+              key={type}
+              value={newRequestLabel(type)}
+              onSelect={choose(() => openNew(type))}
+              className={itemStyle}
+            >
+              {newRequestLabel(type)}
             </Palette.Item>
           ))}
         </Palette.Group>
@@ -139,7 +160,7 @@ export function CommandPalette() {
 }
 
 function RequestItem({
-  request: { id, name, method, url },
+  request,
   note,
   onSelect,
 }: {
@@ -147,6 +168,8 @@ function RequestItem({
   note: string | undefined;
   onSelect: () => void;
 }) {
+  const { id, name, url } = request;
+  const method = badgeOf(request);
   return (
     <Palette.Item
       value={id}
@@ -172,8 +195,9 @@ export function RequestPicker({
   const [search, setSearch] = useState('');
   const words = search.toLowerCase().split(/\s+/);
   const requests = [...all.values()]
-    .filter(({ projectId: id, method, name, url }) => {
-      const text = `${method} ${name} ${url}`.toLowerCase();
+    .filter((request) => {
+      const { projectId: id, name, url } = request;
+      const text = `${badgeOf(request)} ${name} ${url}`.toLowerCase();
       return id === projectId && words.every((word) => text.includes(word));
     })
     .slice(0, MAX_REQUESTS);

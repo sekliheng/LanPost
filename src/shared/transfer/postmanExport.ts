@@ -1,6 +1,7 @@
 import type { Auth, SecretText } from '../auth.ts';
 import type { Body, FormRow, RequestData, Row } from '../requests.ts';
-import { defaultRequestSettings } from '../requests.ts';
+import { typeLabels } from '../realtime/request.ts';
+import { defaultRequestSettings, typeOf } from '../requests.ts';
 import { splitUrl } from '../url.ts';
 import { textFromBase64 } from './postmanImport.ts';
 import type { Report } from './report.ts';
@@ -68,8 +69,16 @@ function itemsOf(
   report: Report,
   path: string,
 ): object[] {
-  return items.map((item) => {
+  return items.flatMap((item) => {
     const here = path === '' ? item.name : `${path} / ${item.name}`;
+    if (item.type === 'request') {
+      const type = typeOf(item.content);
+      if (type !== 'http') {
+        const label = typeLabels[type];
+        report.skipped(`${label} requests. This format has no place for them. Use a backup.`, here);
+        return [];
+      }
+    }
     if (item.type === 'request') return requestOf(item, secrets, report, here);
     return {
       name: item.name,

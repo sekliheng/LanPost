@@ -11,6 +11,7 @@ import type { LanService } from '../lan/service.ts';
 import type { OAuthService } from '../http/oauth.ts';
 import type { RunnerService } from '../http/runner.ts';
 import type { HttpService } from '../http/service.ts';
+import type { ConnectionManager } from '../realtime/manager.ts';
 import { isUiUrl } from '../security.ts';
 import { generateCode } from '../http/code.ts';
 import { AppError } from '../services/errors.ts';
@@ -18,12 +19,20 @@ import { AUTH_FIELD } from '../services/localValues.ts';
 import type { Services } from '../services/index.ts';
 import { TransferFiles } from '../transfer/files.ts';
 import { dispatch, type Handlers } from './dispatch.ts';
-import { chooseData, chooseFile, saveResponse, saveResults } from './files.ts';
+import {
+  chooseData,
+  chooseFile,
+  exportMessages,
+  saveMessage,
+  saveResponse,
+  saveResults,
+} from './files.ts';
 
 interface Dependencies {
   services: Services;
   http: HttpService;
   runner: RunnerService;
+  connections: ConnectionManager;
   oauth: OAuthService;
   bodies: BodyStore;
   profile: string;
@@ -32,7 +41,8 @@ interface Dependencies {
 }
 
 export function registerIpc(dependencies: Dependencies): void {
-  const { services, http, runner, oauth, bodies, profile, lan, openBrowser } = dependencies;
+  const { services, http, runner, connections, oauth, bodies, profile, lan, openBrowser } =
+    dependencies;
   const { workspaces, library, variables, cookies, tabs, history, settings } = services;
   const { localValues, localActor: me, sharedProjects } = services;
   const files = new TransferFiles(services);
@@ -86,6 +96,16 @@ export function registerIpc(dependencies: Dependencies): void {
     'tabs:save': ({ workspaceId, saved }) => tabs.save(workspaceId, saved, me),
 
     'http:send': (input) => http.send(input),
+    'connections:open': (input) => connections.open(input),
+    'connections:close': ({ tabId, ...how }) => connections.close(tabId, how),
+    'connections:send': ({ tabId, message }) => connections.send(tabId, message),
+    'connections:list': () => connections.list(),
+    'connections:release': ({ tabId }) => connections.release(tabId),
+    'connections:clear': ({ tabId }) => connections.clear(tabId),
+    'connections:search': ({ tabId, text, after }) => connections.search(tabId, text, after),
+    'connections:message': ({ tabId, seq }) => connections.message(tabId, seq),
+    'connections:saveMessage': ({ tabId, seq }) => saveMessage(connections, tabId, seq),
+    'connections:export': ({ tabId }) => exportMessages(connections, tabId),
     'http:cancel': ({ sendId }) => http.cancel(sendId),
     'scripts:approve': ({ sources }) => services.scriptTrust.approve(sources),
 

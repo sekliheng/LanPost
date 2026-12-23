@@ -144,7 +144,7 @@ describe('joining', () => {
     const a = await startUser('Ann');
     const raw = await rawPeer(a.port);
     raw.send({ type: 'hello', protocol: 99, somethingNew: true });
-    expect(await raw.next('refused')).toMatchObject({ reason: 'version', protocol: 3 });
+    expect(await raw.next('refused')).toMatchObject({ reason: 'version', protocol: 4 });
   });
 });
 
@@ -404,7 +404,13 @@ describe('private data', () => {
     await cookies.store(a.workspaceId, 'http://x.test', ['sid=PLANTED-jar']);
     history.add(
       {
-        ...{ workspaceId: a.workspaceId, requestId: request.id, sentAt: 1, method: 'GET' },
+        ...{
+          workspaceId: a.workspaceId,
+          requestId: request.id,
+          sentAt: 1,
+          type: 'http',
+          method: 'GET',
+        },
         ...{ url: 'PLANTED-history', status: 200, error: null, durationMs: 1, sizeBytes: 1 },
       },
       { ...emptyRequest(), url: 'PLANTED-history' },

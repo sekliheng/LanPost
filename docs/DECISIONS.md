@@ -7,7 +7,7 @@ Newest last. Each entry says what was chosen and why.
 1. **Shared and local values.** A variable has a shared value and an optional local one. Secrets, script writes and file paths are always local, in `local_values`. This keeps private data out of synced records.
 2. **Changes are sent when saved**, not on each keystroke.
 3. **Invite codes** cover one item and one role and join without a second prompt. Joining from the device list or by IP always asks the owner.
-4. **`ws` is for LAN sharing only.** The client has no WebSocket requests.
+4. **`ws` is for LAN sharing only.** The client has no WebSocket requests. _Changed later: see 101._
 5. **Environments** in a shared project are shared with it, without secret values.
 6. **Remote images** in previews and documents are blocked.
 7. **Losing access** deletes the cached copy but keeps unsaved edits.
@@ -128,3 +128,16 @@ Newest last. Each entry says what was chosen and why.
 98. **The code editor loads when it is first shown.** On an M-series Mac with 8 GB this cut the start from 0.8 to 0.6 seconds, and from 1.3 to 0.8 seconds with 5,000 requests.
 99. **The time limit of a script starts when the script does**, not while the engine loads, or slow computers would stop scripts that did nothing wrong.
 100.  **Accessibility is checked by axe-core** on the main screens in both themes, against WCAG 2.2 AA. "Move to…" does by keyboard what dragging does. The close buttons on tabs are for the mouse only, as a tab list may hold nothing but tabs; Delete does the same.
+
+## WebSocket, Socket.IO and MQTT, phase 1
+
+The plan is in `docs/PLAN-REALTIME.md`.
+
+101. **A request has a type, which never changes.** `connection` holds the type and its settings. The `type` column is worked out from it by the database, so they cannot disagree.
+102. **Connections belong to tabs and live in main.** Closing the tab ends them, after a question. So does changing workspace. They go on while the window is loaded again.
+103. **The app opens the socket itself**, with the same code as for HTTP, and hands it to the library. So certificates, proxies and error messages are the same. Behind a proxy, `ws://` always uses a tunnel, as browsers do.
+104. **Trying again is done by the app, not by a library.** It is off at first, waits from 1 to 30 seconds, and stops after a refused login, an untrusted certificate or a mistake in the settings. The count starts again once a connection has lasted 10 seconds.
+105. **The message log is only in memory**, with 10,000 messages or 200 MB per connection. Main has the messages and the window has one-line previews, sent every 50 ms. Sent messages that used a secret variable are stored with the secret hidden. Received messages are shown as they came.
+106. **LAN protocol 4.** An app that does not know the new types is refused and told to update, because it would show them as empty GET requests.
+107. **A backup only says version 2 if it holds a new type**, so all others still open in 0.1.0.
+108. **JSON messages are checked after variables are filled in**, and not sent if they are wrong. Text sends anything.

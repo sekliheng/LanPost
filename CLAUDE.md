@@ -4,6 +4,7 @@ Local-first desktop API client (macOS, Windows) with direct computer-to-computer
 
 - Phases and progress: `docs/PLAN.md`
 - Choices and reasons: `docs/DECISIONS.md`
+- WebSocket, Socket.IO and MQTT: `docs/PLAN-REALTIME.md`
 - What scripts can do: `docs/SCRIPTING.md`
 - For users: `docs/USER_GUIDE.md` (keep it true when features change)
 - Installers and signing: `docs/RELEASING.md`
@@ -35,6 +36,7 @@ Keep this list true as scripts change.
 | `npm run dev` | Run the app with hot reload |
 | `npm run dev -- -- --profile=<name>` | Run with a separate data folder |
 | `npm run dev:two` | Run users A and B side by side |
+| `npm run dev:servers` | Local servers to try WebSocket requests against |
 | `npm run typecheck` | Type-check main, preload, renderer and shared |
 | `npm run lint` | ESLint and Prettier check |
 | `npm test` | Vitest unit and integration tests |
@@ -46,11 +48,11 @@ Keep this list true as scripts change.
 ## Layout
 
 ```
-src/main/       Electron main: db/, services/, http/, lan/, transfer/, scripts/, ipc/
+src/main/       Electron main: db/, services/, http/, realtime/, lan/, transfer/, scripts/, ipc/
 src/preload/    The typed bridge, nothing else
 src/renderer/   React UI
 src/shared/     Types, zod schemas, pure logic, app constants
-tests/          integration/, e2e/ (unit tests sit beside their source)
+tests/          integration/, e2e/, servers/, fixtures/ (unit tests sit beside their source)
 docs/
 ```
 

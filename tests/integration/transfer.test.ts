@@ -121,7 +121,7 @@ describe('a backup on another computer', () => {
     const { tree } = await transfer.read(shop.id, false);
     const { report } = read(writeBackup(tree, null, new Date()));
     expect(report.map((entry) => entry.message).join('\n')).toMatch(
-      /“key”[^]*files in request bodies[^]*passwords and tokens/i,
+      /“key”[^]*files in requests[^]*passwords and tokens/i,
     );
   });
 

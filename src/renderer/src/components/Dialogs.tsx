@@ -1,9 +1,17 @@
 import { useState } from 'react';
 import { findInRequest, hasSecretText } from '../../../shared/findSecrets.ts';
+import {
+  canSendClose,
+  isReasonTooLong,
+  MAX_CLOSE_REASON,
+} from '../../../shared/realtime/closeCodes.ts';
+import { badgeOf, typeOf } from '../../../shared/requests.ts';
 import { recordNameSchema } from '../../../shared/records.ts';
 import {
   discardTab,
+  disconnect,
   listPlaces,
+  newRequestLabel,
   saveNewDocument,
   saveNewRequest,
   saveTab,
@@ -70,6 +78,8 @@ export function Dialogs() {
       return <RequestPicker {...dialog} />;
     case 'close-tab':
       return <CloseTabDialog tabId={dialog.tabId} />;
+    case 'disconnect':
+      return <DisconnectDialog tabId={dialog.tabId} />;
     case 'cookie':
       return <CookieDialog {...dialog} />;
     case 'palette':
@@ -156,12 +166,14 @@ const NEW_PROJECT = 'new';
 
 function suggestName(tabId: string): string {
   const tab = getTab(tabId);
-  const { method, url } = tab ? tabContent(tab, undefined) : { method: '', url: '' };
+  if (!tab) return 'New request';
+  const content = tabContent(tab, undefined);
+  const { url } = content;
   const path = url
     .replace(/^[a-z]+:\/\//i, '')
     .split(/[?#]/)[0]
     ?.trim();
-  return path ? `${method} ${path}`.slice(0, 200) : 'New request';
+  return path ? `${badgeOf(content)} ${path}`.slice(0, 200) : newRequestLabel(typeOf(content));
 }
 
 function SaveRequestDialog({ tabId, then }: Props<'save-request'>) {
@@ -306,6 +318,66 @@ function PlaceField({
         />
       )}
     </>
+  );
+}
+
+function DisconnectDialog({ tabId }: { tabId: string }) {
+  const [code, setCode] = useState('1000');
+  const [reason, setReason] = useState('');
+  const isCodeWrong = !canSendClose(code.trim() === '' ? NaN : Number(code));
+  const isTooLong = isReasonTooLong(reason);
+  return (
+    <Modal title="Disconnect" onClose={closeDialog}>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (isCodeWrong || isTooLong) return;
+          closeDialog();
+          disconnect(tabId, { code: Number(code), reason });
+        }}
+      >
+        <label className="mb-1 block text-muted" htmlFor="close-code">
+          Close code
+        </label>
+        <input
+          id="close-code"
+          inputMode="numeric"
+          autoFocus
+          value={code}
+          aria-invalid={isCodeWrong}
+          aria-describedby="close-code-help"
+          onChange={(event) => setCode(event.target.value)}
+          className={`${inputStyle} h-8 w-28`}
+        />
+        <p
+          id="close-code-help"
+          className={`mt-1 text-xs ${isCodeWrong ? 'text-danger' : 'text-muted'}`}
+        >
+          1000 is a normal end. Apps can use 3000 to 4999 for their own meaning.
+        </p>
+        <label className="mt-3 mb-1 block text-muted" htmlFor="close-reason">
+          Reason (optional)
+        </label>
+        <input
+          id="close-reason"
+          value={reason}
+          aria-invalid={isTooLong}
+          onChange={(event) => setReason(event.target.value)}
+          className={`${inputStyle} h-8 w-full`}
+        />
+        {isTooLong && (
+          <p role="alert" className="mt-1 text-xs text-danger">
+            The reason can hold up to {MAX_CLOSE_REASON} bytes.
+          </p>
+        )}
+        <div className="mt-4 flex justify-end gap-2">
+          <Button onClick={closeDialog}>Cancel</Button>
+          <Button type="submit" variant="primary" disabled={isCodeWrong || isTooLong}>
+            Disconnect
+          </Button>
+        </div>
+      </form>
+    </Modal>
   );
 }
 

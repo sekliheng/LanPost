@@ -15,6 +15,7 @@ import { BodyStore } from './http/bodyStore.ts';
 import { createNetwork } from './http/network.ts';
 import { OAuthService } from './http/oauth.ts';
 import { RunnerService } from './http/runner.ts';
+import { ConnectionManager } from './realtime/manager.ts';
 import { HttpService } from './http/service.ts';
 import { registerIpc, sendToWindows } from './ipc/register.ts';
 import { checkWindowsFirewall } from './lan/firewall.ts';
@@ -102,6 +103,7 @@ function run(profile: string, isInBackground: boolean): void {
   const tools = { services, network, bodies, oauth, newSession };
   const http = new HttpService(tools);
   const runner = new RunnerService(tools);
+  const connections = new ConnectionManager(tools);
   // Tests stay on this computer. In development, two profiles on it can find each other.
   const loopback = '127.0.0.1';
   const lan = new LanService(services, {
@@ -117,14 +119,14 @@ function run(profile: string, isInBackground: boolean): void {
     ]),
   });
   powerMonitor.on('resume', () => lan.wake());
-  // Says goodbye to others, but does not keep the app from closing for long.
+  // Says goodbye to others and to servers, but does not keep the app from closing for long.
   let isLeaving = false;
   app.on('will-quit', (event) => {
     event.preventDefault();
     if (isLeaving) return;
     isLeaving = true;
-    const limit = new Promise((resolve) => setTimeout(resolve, 1_500));
-    void Promise.race([lan.stop(), limit]).finally(() => {
+    const limit = new Promise((resolve) => setTimeout(resolve, 2_000));
+    void Promise.race([Promise.all([lan.stop(), connections.stopAll()]), limit]).finally(() => {
       bodies.clear();
       db.close();
       app.exit();
@@ -133,7 +135,7 @@ function run(profile: string, isInBackground: boolean): void {
 
   lockDownWebContents();
   serveUi(join(import.meta.dirname, '../renderer'));
-  registerIpc({ services, http, runner, oauth, bodies, profile, lan, openBrowser });
+  registerIpc({ services, http, runner, connections, oauth, bodies, profile, lan, openBrowser });
   void lan.start();
   installMenu((command) => sendToWindows({ type: 'command', command }));
 

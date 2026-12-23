@@ -12,6 +12,8 @@ const labels: Readonly<Record<string, string>> = {
   body: 'Body',
   auth: 'Auth',
   settings: 'Request settings',
+  connection: 'Connection settings',
+  messages: 'Saved messages',
   description: 'Description',
   preRequestScript: 'Pre-request script',
   testScript: 'Test script',

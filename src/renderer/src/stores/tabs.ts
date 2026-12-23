@@ -4,6 +4,7 @@ import {
   changedFields,
   contentOf,
   emptyRequest,
+  typeOf,
   type RequestContent,
 } from '../../../shared/requests.ts';
 import { rebase } from '../../../shared/merge.ts';
@@ -156,7 +157,8 @@ export function conflictsOf(
 
 export const isUnsaved = ({ draft, text, recordId }: Tab): boolean =>
   text !== null ||
-  (draft !== null && (recordId !== null || changedFields(emptyRequest(), draft).length > 0));
+  (draft !== null &&
+    (recordId !== null || changedFields(emptyRequest(typeOf(draft)), draft).length > 0));
 
 export const setResponse = (tabId: string, response: ResponseState) =>
   useTabs.setState(({ responses, tabs }) =>

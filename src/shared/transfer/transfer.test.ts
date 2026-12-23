@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { emptyAuth } from '../auth.ts';
+import { emptyConnections } from '../realtime/request.ts';
 import { emptyRequestData, newFormRow, newRow, type RequestData } from '../requests.ts';
 import { writeBackup } from './backup.ts';
 import { readCurl, splitCommand } from './curl.ts';
@@ -269,10 +270,71 @@ describe('a backup', () => {
 
   it('refuses a file that was damaged or comes from a newer version', () => {
     const text = writeBackup(sample().tree, null, new Date());
-    expect(() => readImport(text.replace('"version": 1', '"version": 2'))).toThrow('newer version');
+    expect(() => readImport(text.replace('"version": 1', '"version": 3'))).toThrow('newer version');
     expect(() => readImport(text.replace('"method": "GET"', '"method": 5'))).toThrow('damaged');
     expect(() => readImport(text.slice(0, 900))).toThrow('not valid JSON');
   });
+});
+
+describe('a WebSocket request', () => {
+  const live = () => {
+    const { tree } = sample();
+    const message = (name: string, text: string) => ({
+      ...{ type: 'websocket' as const, id: crypto.randomUUID(), name },
+      payload: { format: 'json' as const, text },
+    });
+    const messages = [message('Hello', '{"hi": 1}'), message('Login', '{"password":"hunter22"}')];
+    const connection = { ...emptyConnections.websocket, subprotocols: 'chat.v1' };
+    const content = { ...emptyRequestData('websocket'), url: 'ws://h/chat', messages, connection };
+    const request = { type: 'request' as const, id: crypto.randomUUID(), name: 'Chat', content };
+    const items = [...tree.items, { ...request, scripts: noScripts, examples: [] }];
+    return stripped({ ...tree, items });
+  };
+
+  it('comes back from a backup, which older versions refuse', () => {
+    const tree = live();
+    const text = writeBackup(tree, null, new Date());
+    expect(text).toContain('"version": 2');
+    const { all } = project(text);
+    expect(withoutIds(all.at(-1)?.content)).toEqual(
+      withoutIds([...requestsIn(tree.items)].at(-1)?.request.content),
+    );
+  });
+
+  it('is named as left out of a Postman collection', () => {
+    const report = new Report();
+    const text = writePostman(live(), sample().secrets, report);
+    expect(text).not.toContain('ws://');
+    expect(report.entries()).toContainEqual(
+      expect.objectContaining({
+        kind: 'skipped',
+        message: expect.stringContaining('WebSocket') as string,
+        places: ['Chat'],
+      }),
+    );
+  });
+
+  it('is in the HTML docs with its messages, except those with a secret', () => {
+    const html = writeHtmlDocs(live());
+    expect(html).toContain('<b>WS</b>');
+    expect(html).toContain('chat.v1');
+    expect(html).toContain('Message: Hello');
+    expect(html).toContain('Message: Login');
+    expect(html).not.toContain('hunter22');
+  });
+});
+
+it('reads a backup from before there were types', () => {
+  const { tree } = sample();
+  const text = writeBackup(stripped(tree), null, new Date());
+  const old = JSON.stringify(
+    JSON.parse(text, (key, value: unknown) =>
+      key === 'connection' || key === 'messages' ? undefined : value,
+    ),
+  );
+  expect(text).toContain('"version": 1');
+  expect(old).not.toMatch(/"connection"|"messages"/);
+  expect(withoutIds(project(old).project)).toEqual(withoutIds(project(text).project));
 });
 
 describe('OpenAPI', () => {

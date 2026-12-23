@@ -1,10 +1,18 @@
 import { Plus, X } from 'lucide-react';
 import { Tabs } from 'radix-ui';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { Group, Panel, Separator } from 'react-resizable-panels';
 import type { Tab } from '../../../shared/tabs.ts';
-import { closeTab, openUnsaved, runCommand, shortcutText, updateSettings } from '../lib/actions.ts';
-import { emptyRequest } from '../../../shared/requests.ts';
+import {
+  closeTab,
+  newRequestLabel,
+  openNew,
+  runCommand,
+  shortcutText,
+  updateSettings,
+} from '../lib/actions.ts';
+import { requestTypes, typeLabels } from '../../../shared/realtime/request.ts';
+import { badgeOf, typeOf } from '../../../shared/requests.ts';
 import { getReady, useReady } from '../stores/data.ts';
 import { activateTab, isUnsaved, tabContent, useTabs } from '../stores/tabs.ts';
 import { ItemAccessContext, nameOfRoot, useAccess } from '../lib/sharing.ts';
@@ -22,8 +30,11 @@ import { OnlinePeople } from './People.tsx';
 import { RequestEditor, UrlBar } from './RequestEditor.tsx';
 import { ResponsePane } from './ResponseView.tsx';
 import { RunnerPage } from './RunnerPage.tsx';
+import { ConnectionBar, TabPhase } from './realtime/ConnectionBar.tsx';
+import { ConnectionEditor } from './realtime/ConnectionEditor.tsx';
+import { MessageLog } from './realtime/MessageLog.tsx';
 import { SettingsPage } from './SettingsPage.tsx';
-import { Button, IconButton, methodColor } from './ui.tsx';
+import { Button, Menu, methodColor, shortUrl } from './ui.tsx';
 
 export function TabArea() {
   const tabs = useTabs((s) => s.tabs);
@@ -43,12 +54,21 @@ export function TabArea() {
           ))}
         </Tabs.List>
         <div className="flex items-center px-1.5">
-          <IconButton
-            label={`New request (${shortcutText('new-tab')})`}
-            onClick={() => openUnsaved(emptyRequest())}
+          <Menu
+            entries={requestTypes.map((type) => ({
+              label: `${typeLabels[type]}${type === 'http' ? ` (${shortcutText('new-tab')})` : ''}`,
+              run: () => openNew(type),
+            }))}
           >
-            <Plus size={15} />
-          </IconButton>
+            <button
+              type="button"
+              aria-label="New request"
+              title="New request"
+              className="inline-flex size-6 shrink-0 items-center justify-center rounded text-muted hover:bg-hover hover:text-ink"
+            >
+              <Plus size={15} />
+            </button>
+          </Menu>
         </div>
         <div className="flex-1" />
         <CurrentPeople />
@@ -84,9 +104,17 @@ function NoTabs() {
   return (
     <div className="flex h-full flex-col items-center justify-center gap-3 text-muted">
       <p>Open a request from the sidebar, or start a new one.</p>
-      <Button variant="primary" onClick={() => openUnsaved(emptyRequest())}>
-        New request
-      </Button>
+      <div className="flex gap-2">
+        {requestTypes.map((type) => (
+          <Button
+            key={type}
+            variant={type === 'http' ? 'primary' : 'secondary'}
+            onClick={() => openNew(type)}
+          >
+            {newRequestLabel(type)}
+          </Button>
+        ))}
+      </div>
       <button
         type="button"
         className="text-xs hover:text-ink"
@@ -106,10 +134,11 @@ function TabHandle({ tab, isActive }: { tab: Tab; isActive: boolean }) {
   }, [isActive]);
 
   const isDirty = isUnsaved(tab);
-  const { method, url } = tabContent(tab, record);
+  const content = tabContent(tab, record);
+  const badge = badgeOf(content);
   const requestName =
     record?.name ??
-    (tab.recordId ? 'Deleted request' : url.replace(/^https?:\/\//, '') || 'New request');
+    (tab.recordId ? 'Deleted request' : shortUrl(content.url) || newRequestLabel(typeOf(content)));
   const otherName = useReady((s) => {
     const { kind } = tab;
     if (kind === 'settings') return 'Settings';
@@ -149,8 +178,9 @@ function TabHandle({ tab, isActive }: { tab: Tab; isActive: boolean }) {
         className="flex h-full min-w-0 flex-1 items-center gap-1.5 pr-1.5 pl-3"
       >
         {tab.kind === 'request' && (
-          <span className={`shrink-0 text-[10px] font-bold ${methodColor(method)}`}>{method}</span>
+          <span className={`shrink-0 text-[10px] font-bold ${methodColor(badge)}`}>{badge}</span>
         )}
+        <TabPhase tabId={tab.id} />
         <span className="truncate">{name}</span>
         {isDirty && <span className="sr-only">, not saved</span>}
       </Tabs.Trigger>
@@ -174,51 +204,75 @@ function TabHandle({ tab, isActive }: { tab: Tab; isActive: boolean }) {
 
 function RequestTab({ tab }: { tab: Tab }) {
   const record = useReady((s) => s.requests.get(tab.recordId ?? ''));
-  const position = useReady((s) => s.settings.responsePosition);
   const response = useTabs((s) => s.responses[tab.id]);
   const content = tabContent(tab, record);
   const variables = useVariableSet(projectOfTab(tab));
   const access = useAccess(record?.projectId);
   const isCopy = record !== undefined && access === 'view';
-  const isBeside = position === 'beside';
-  const requestSize = getReady().settings.requestSize;
+  const saving = { canSave: !record || isCopy || isUnsaved(tab), isCopy };
+  const isHttp = typeOf(content) === 'http';
   return (
     <ItemAccessContext value={access}>
       <VariablesContext value={variables}>
         <div className="flex h-full flex-col">
-          <UrlBar
-            tabId={tab.id}
-            content={content}
-            isSending={response?.status === 'sending'}
-            canSave={!record || isCopy || isUnsaved(tab)}
-            isCopy={isCopy}
-          />
+          {isHttp ? (
+            <UrlBar
+              tabId={tab.id}
+              content={content}
+              isSending={response?.status === 'sending'}
+              {...saving}
+            />
+          ) : (
+            <ConnectionBar tabId={tab.id} content={content} {...saving} />
+          )}
           <SharedStatus tab={tab} record={record} />
-          <Group
-            key={position}
-            orientation={isBeside ? 'horizontal' : 'vertical'}
-            defaultLayout={{ request: requestSize, response: 100 - requestSize }}
-            onLayoutChanged={({ request }) => {
-              if (
-                request !== undefined &&
-                Math.abs(request - getReady().settings.requestSize) > 0.5
-              ) {
-                updateSettings({ requestSize: request });
-              }
-            }}
-            className="min-h-0 flex-1 border-t border-line"
-          >
-            <Panel id="request" minSize="15%">
-              <RequestEditor tab={tab} record={record} content={content} />
-            </Panel>
-            <Separator className={separatorStyle(isBeside)} />
-            <Panel id="response" minSize="15%">
-              <ResponsePane tabId={tab.id} response={response} />
-            </Panel>
-          </Group>
+          <SplitPanes
+            request={
+              isHttp ? (
+                <RequestEditor tab={tab} record={record} content={content} />
+              ) : (
+                <ConnectionEditor tab={tab} record={record} content={content} />
+              )
+            }
+            response={
+              isHttp ? (
+                <ResponsePane tabId={tab.id} response={response} />
+              ) : (
+                <MessageLog tabId={tab.id} />
+              )
+            }
+          />
         </div>
       </VariablesContext>
     </ItemAccessContext>
+  );
+}
+
+/** What is sent and what comes back, below or beside each other. */
+function SplitPanes({ request, response }: { request: ReactNode; response: ReactNode }) {
+  const position = useReady((s) => s.settings.responsePosition);
+  const isBeside = position === 'beside';
+  const requestSize = getReady().settings.requestSize;
+  return (
+    <Group
+      key={position}
+      orientation={isBeside ? 'horizontal' : 'vertical'}
+      defaultLayout={{ request: requestSize, response: 100 - requestSize }}
+      onLayoutChanged={({ request: size }) => {
+        if (size !== undefined && Math.abs(size - getReady().settings.requestSize) > 0.5) {
+          updateSettings({ requestSize: size });
+        }
+      }}
+      className="min-h-0 flex-1 border-t border-line"
+    >
+      <Panel id="request" minSize="15%">
+        {request}
+      </Panel>
+      <Separator className={separatorStyle(isBeside)} />
+      <Panel id="response" minSize="15%">
+        {response}
+      </Panel>
+    </Group>
   );
 }
 

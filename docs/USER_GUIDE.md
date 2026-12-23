@@ -46,6 +46,20 @@ The response shows the status, time and size, with tabs for the body, headers an
 - **Certificates and proxy:** set in **Settings**. Checking a server's certificate can be turned off for one request, under its own **Settings** tab.
 - **Order:** drag items in the sidebar, or right-click and choose **Move to…**.
 
+## WebSocket
+
+Choose **WebSocket** from the **+** beside the tabs, or **New WebSocket request** in the menu of a project or folder. Enter an address that starts with `ws://` or `wss://` and press **Connect**.
+
+- **Messages:** write text, JSON or binary data (Base64, hex or a file) and press Cmd/Ctrl+Enter. **Save message…** keeps it with the request, to send again with one click. Variables are filled in when you send.
+- **The list** shows what was sent and received, and what happened to the connection. Choose a line to see all of it. "Connected" holds the answer of the server with its headers. You can search, filter, pause, clear and export the list.
+- **Limits:** the list keeps the newest 10,000 messages, or up to 200 MB. Change the number in Settings. Messages are gone when you close the tab; the history only keeps the address, time and result.
+- **Settings tab:** subprotocols, timeout, largest message, ping, and **Reconnect**, which is off at first.
+- **Disconnect** says goodbye with code 1000. The arrow beside it lets you choose a code and reason.
+
+A connection stays open while you use other tabs. In a shared project, others get the request and its saved messages. Each person connects from their own computer, and nobody sees your messages. For files, others only see the name.
+
+The runner, Postman export and **Show as code** are for HTTP requests only.
+
 ## Variables
 
 Write `{{name}}` in an address, param, header, body or auth field. Hover over it to see its value. Names that are not defined are flagged.
@@ -79,6 +93,8 @@ Scripts can change a request before it is sent and test the response. See [Scrip
 Right-click a project or folder and choose **Run…** to send its requests in order, repeatedly if you like, with values from a CSV or JSON file.
 
 ## Share on your local network
+
+Everyone needs a version of LanPost that knows the same kinds of requests. If one is too old, both sides are told who has to update.
 
 Both people turn on **Share on the local network** under **Network**.
 

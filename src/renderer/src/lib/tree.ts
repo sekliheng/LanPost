@@ -1,4 +1,5 @@
 import type { RecordRef } from '../../../shared/records.ts';
+import { badgeOf } from '../../../shared/requests.ts';
 import { inOrder, type Records } from '../stores/data.ts';
 
 export interface TreeItem {
@@ -6,7 +7,7 @@ export interface TreeItem {
   /** A group only holds what others share with us. */
   type: RecordRef['type'] | 'group';
   name: string;
-  /** Method of a request, or status of an example. */
+  /** Method or type of a request, or status of an example. */
   badge: string;
   /** The project it is in, or the document itself if we have it without its project. */
   rootId: string;
@@ -62,7 +63,7 @@ export function buildTree(
         children: null,
       }));
       const children = saved.length > 0 ? saved : null;
-      return { id: item.id, type: 'request', name, badge: item.method, ...place, children };
+      return { id: item.id, type: 'request', name, badge: badgeOf(item), ...place, children };
     });
 
   const shown = inOrder(
@@ -166,7 +167,7 @@ export function listBelow(records: Pick<Records, 'folders' | 'requests'>, id: st
     inOrder(inside.get(parent) ?? []).flatMap((item): RunRow[] => {
       const { id, name } = item;
       if (!('parentId' in item)) {
-        return [{ type: 'request', id, name, method: item.method, depth, requestIds: [id] }];
+        return [{ type: 'request', id, name, method: badgeOf(item), depth, requestIds: [id] }];
       }
       const below = visit(id, depth + 1);
       const requestIds = below.filter((row) => row.type === 'request').map((row) => row.id);

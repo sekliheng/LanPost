@@ -360,7 +360,7 @@ function Results({ run: { runId, state, total, results } }: { run: RunView }) {
           {stateLabels[state]}
         </p>
         <p>
-          {results.length} of {total} sent
+          {results.length} of {total} done
         </p>
         <p>
           <span className="text-get">{tests.passed} tests passed</span>
@@ -421,7 +421,7 @@ function Results({ run: { runId, state, total, results } }: { run: RunView }) {
 function ResultRow({ result }: { result: RunResult }) {
   const [isOpen, setOpen] = useState(false);
   const { iteration, path, name, method, url, status, statusText, timeMs, size } = result;
-  const { error, report, isFailed } = result;
+  const { error, report, isFailed, skipped } = result;
   const tests = countTests([result]);
   const count = tests.passed + tests.failed;
   const Arrow = isOpen ? ChevronDown : ChevronRight;
@@ -434,8 +434,10 @@ function ResultRow({ result }: { result: RunResult }) {
         className="flex min-h-7 w-full items-center gap-2 px-2 text-left hover:bg-hover"
       >
         <Arrow size={12} className="shrink-0 text-muted" />
-        <span className={`w-12 shrink-0 font-medium ${isFailed ? 'text-danger' : 'text-get'}`}>
-          {isFailed ? 'Failed' : 'Passed'}
+        <span
+          className={`w-12 shrink-0 font-medium ${skipped ? 'text-muted' : isFailed ? 'text-danger' : 'text-get'}`}
+        >
+          {skipped ? 'Skipped' : isFailed ? 'Failed' : 'Passed'}
         </span>
         <span className="w-10 shrink-0 text-muted" title={`Iteration ${iteration}`}>
           #{iteration}
@@ -451,9 +453,9 @@ function ResultRow({ result }: { result: RunResult }) {
           </span>
         )}
         <span
-          className={`shrink-0 text-xs ${status === null ? 'text-danger' : statusColor(status)}`}
+          className={`shrink-0 text-xs ${status !== null ? statusColor(status) : skipped ? 'text-muted' : 'text-danger'}`}
         >
-          {status ?? 'No response'}
+          {status ?? (skipped ? 'Not HTTP' : 'No response')}
         </span>
         <span className="w-16 shrink-0 text-right text-xs text-muted">
           {formatDuration(timeMs)}
@@ -463,7 +465,9 @@ function ResultRow({ result }: { result: RunResult }) {
         <div className="space-y-2 border-t border-line bg-panel py-2 pl-6">
           <div className="px-3 select-text">
             <p className="font-mono text-xs break-all">{url}</p>
-            {error !== null ? (
+            {skipped !== null ? (
+              <p className="text-muted">{skipped}</p>
+            ) : error !== null ? (
               <p className="text-danger">{error}</p>
             ) : (
               <p className="text-xs text-muted">

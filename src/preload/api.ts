@@ -35,6 +35,16 @@ export interface PreloadApi {
   saveTabs: Call<'tabs:save'>;
   send: Call<'http:send'>;
   cancel: Call<'http:cancel'>;
+  listConnections: Call<'connections:list'>;
+  openConnection: Call<'connections:open'>;
+  closeConnection: Call<'connections:close'>;
+  sendMessage: Call<'connections:send'>;
+  releaseConnection: Call<'connections:release'>;
+  clearMessages: Call<'connections:clear'>;
+  searchMessages: Call<'connections:search'>;
+  getMessage: Call<'connections:message'>;
+  saveMessage: Call<'connections:saveMessage'>;
+  exportMessages: Call<'connections:export'>;
   /** Allows exactly these scripts to run from now on. */
   approveScripts: Call<'scripts:approve'>;
   startRun: Call<'runner:start'>;

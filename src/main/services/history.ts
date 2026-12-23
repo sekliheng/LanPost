@@ -15,7 +15,7 @@ const ENTRIES_KEPT = 5000;
 const ENTRIES_LISTED = 500;
 
 const columns = `id, workspace_id AS workspaceId, request_id AS requestId, created_at AS sentAt,
-  method, url, status, error, duration_ms AS durationMs, size_bytes AS sizeBytes`;
+  type, method, url, status, error, duration_ms AS durationMs, size_bytes AS sizeBytes`;
 
 /** What was sent from this computer. Never shared. */
 export class HistoryService {
@@ -32,9 +32,9 @@ export class HistoryService {
       this.#db
         .prepare(
           `INSERT INTO history (id, created_at, updated_at, updated_by, revision, workspace_id,
-             request_id, method, url, status, error, duration_ms, size_bytes, request)
+             request_id, type, method, url, status, error, duration_ms, size_bytes, request)
            VALUES (@id, @sentAt, @sentAt, @by, 1, @workspaceId,
-             @requestId, @method, @url, @status, @error, @durationMs, @sizeBytes, @request)`,
+             @requestId, @type, @method, @url, @status, @error, @durationMs, @sizeBytes, @request)`,
         )
         .run({
           ...entry,

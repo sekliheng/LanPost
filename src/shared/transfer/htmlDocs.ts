@@ -1,8 +1,9 @@
 import { APP_NAME } from '../app.ts';
 import { authLabels, type Auth } from '../auth.ts';
-import { looksSecret } from '../findSecrets.ts';
+import { hasSecretText, looksSecret } from '../findSecrets.ts';
 import { renderMarkdown } from '../markdown.ts';
-import type { RequestData } from '../requests.ts';
+import { formatLabels, type Connection, type SavedMessage } from '../realtime/request.ts';
+import { badgeOf, type RequestData } from '../requests.ts';
 import { writeCode } from './code.ts';
 import { plainRequest } from './plainRequest.ts';
 import { textFromBase64 } from './postmanImport.ts';
@@ -94,9 +95,8 @@ ${sections}
         const auth = own.type === 'inherit' ? parentAuth : own;
         const tag = `h${Math.min(level, 6)}`;
         if (item.type === 'request') {
-          const { method } = item.content;
           menu.push(
-            `<li><a href="#request-${item.id}"><b>${escape(method)}</b> ${escape(item.name)}</a></li>`,
+            `<li><a href="#request-${item.id}"><b>${escape(badgeOf(item.content))}</b> ${escape(item.name)}</a></li>`,
           );
           return this.#request(item, auth, tag);
         }
@@ -112,10 +112,11 @@ ${sections}
   }
 
   #request({ id, name, content, examples }: TreeRequest, auth: Auth, tag: string): string {
-    const { method, url, description, params, pathVariables, headers, body } = content;
+    const { url, description, params, pathVariables, headers, body } = content;
+    const { connection, messages } = content;
     const parts = [
       `<${tag}>${escape(name)}</${tag}>`,
-      `<p class="address"><b>${escape(method)}</b> ${code(url)}</p>`,
+      `<p class="address"><b>${escape(badgeOf(content))}</b> ${code(url)}</p>`,
       this.#markdown(description),
       `<p>Auth: ${describeAuth(auth)}</p>`,
       table(
@@ -126,7 +127,8 @@ ${sections}
       rowTable('Query params', params),
       rowTable('Headers', headers),
       bodyPart(body),
-      codePart(content, auth),
+      ...(connection.type === 'http' ? [codePart(content, auth)] : [connectionPart(connection)]),
+      ...messages.map(messagePart),
       ...examples.map(examplePart),
     ];
     return `<article id="request-${id}">${parts.filter((part) => part !== '').join('\n')}</article>`;
@@ -203,6 +205,20 @@ function bodyPart(body: RequestData['body']): string {
       return `<p>Body: the contents of a file${body.file ? `, such as ${code(body.file.fileName)}` : ''}</p>`;
   }
 }
+
+function connectionPart(connection: Exclude<Connection, { type: 'http' }>): string {
+  const names = connection.subprotocols.trim();
+  return names === '' ? '' : `<p>Subprotocols: ${code(names)}</p>`;
+}
+
+const messagePart = ({ name, payload }: SavedMessage): string => {
+  const title = `<h6>Message: ${escape(name)} (${escape(formatLabels[payload.format])})</h6>`;
+  if (payload.format === 'file') {
+    return `${title}<p>The contents of a file${payload.file ? `, such as ${code(payload.file.fileName)}` : ''}</p>`;
+  }
+  const isSecret = hasSecretText(payload.text);
+  return title + (isSecret ? '<p>It holds a secret, so it is not shown.</p>' : block(payload.text));
+};
 
 function codePart(content: RequestData, auth: Auth): string {
   try {

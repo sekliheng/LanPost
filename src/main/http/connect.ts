@@ -28,6 +28,8 @@ export interface ConnectTimes {
 export interface ConnectOptions {
   target: URL;
   proxy: Proxy | undefined;
+  /** Asks the proxy for a direct line. Always done for TLS. */
+  tunnel?: boolean;
   verifyTls: boolean;
   ca: readonly string[];
   client: TlsFiles | undefined;
@@ -47,7 +49,7 @@ export async function openConnection(options: ConnectOptions): Promise<net.Socke
   const { target, proxy, signal, times } = options;
   const isTls = target.protocol === 'https:';
   let socket: net.Socket;
-  if (proxy && isTls) {
+  if (proxy && (isTls || options.tunnel)) {
     socket = await openTunnel(proxy, target, signal, times);
   } else {
     socket = net.connect({
@@ -103,7 +105,7 @@ async function openTunnel(
   if (response.statusCode === 200 && socket) return socket;
   request.destroy();
   throw new InputError(
-    'network',
+    response.statusCode === 407 ? 'input' : 'network',
     `The proxy ${proxy.host}:${proxy.port} did not allow the connection (${response.statusCode ?? 0}).`,
     response.statusMessage ?? '',
     [

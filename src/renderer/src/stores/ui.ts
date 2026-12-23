@@ -47,6 +47,8 @@ export type OpenDialog =
     }
   | { kind: 'save-request'; tabId: string; then?: () => void }
   | { kind: 'close-tab'; tabId: string }
+  /** Disconnects with a code and reason. */
+  | { kind: 'disconnect'; tabId: string }
   /** Puts a copy of a document, or the unsaved text of a tab, in one of our projects. */
   | { kind: 'save-document'; documentId: string | null; tabId: string | null; then?: () => void }
   /** Scripts from someone else that would run now. `run` starts it once they are allowed. */

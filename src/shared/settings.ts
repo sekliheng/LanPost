@@ -28,6 +28,8 @@ export const clientCertificateSchema = z.object({
 });
 export type ClientCertificate = z.infer<typeof clientCertificateSchema>;
 
+export const MESSAGE_LIMITS = [100, 100_000] as const;
+
 export const settingsSchema = z.object({
   theme: themeSchema,
   activeWorkspaceId: z.uuid().nullable(),
@@ -41,6 +43,12 @@ export const settingsSchema = z.object({
   proxy: proxySchema,
   caCertificates: z.array(fileRefSchema),
   clientCertificates: z.array(clientCertificateSchema),
+  /** How many messages of a connection are kept. */
+  messageLimit: z
+    .number()
+    .int()
+    .min(MESSAGE_LIMITS[0], 'Keep at least 100 messages.')
+    .max(MESSAGE_LIMITS[1], 'Keep at most 100,000 messages.'),
   lanEnabled: z.boolean(),
   lanPort: z.number().int().min(1024, 'Use a port from 1024 to 65535.').max(65_535),
 });
@@ -63,6 +71,7 @@ export const defaultSettings: Settings = {
   },
   caCertificates: [],
   clientCertificates: [],
+  messageLimit: 10_000,
   lanEnabled: false,
   lanPort: DEFAULT_LAN_PORT,
 };

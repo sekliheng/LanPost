@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
@@ -13,7 +13,8 @@ import {
   setDamagedDatabaseAside,
 } from '../../src/main/db/database.ts';
 import { migrations } from '../../src/main/db/migrations.ts';
-import { temporaryDatabase, temporaryFolder } from './helpers.ts';
+import { createServices } from '../../src/main/services/index.ts';
+import { fakeEncryptor, temporaryDatabase, temporaryFolder } from './helpers.ts';
 
 const current = migrations.length;
 const addColumn = {
@@ -70,6 +71,50 @@ describe('migrations', () => {
     openDatabase(folder, [...migrations, addColumn]).close();
     expect(() => openDatabase(folder)).toThrow(DatabaseTooNewError);
   });
+});
+
+it('opens data from version 0.1.0 without losing anything', () => {
+  const folder = temporaryFolder();
+  copyFileSync(
+    join(import.meta.dirname, '../fixtures/data-0.1.0.sqlite'),
+    join(folder, 'data.sqlite'),
+  );
+  const { library, history, tabs, localActor, workspaces } = createServices(
+    temporaryDatabase(folder),
+    fakeEncryptor,
+  );
+  // The data as it was is kept beside it.
+  const [backup] = listBackups(folder);
+  const copy = new Database(backup, { readonly: true });
+  expect(copy.pragma('user_version', { simple: true })).toBe(5);
+  copy.close();
+
+  const all = library.getAll();
+  expect(all.projects).toMatchObject([{ name: 'Shop' }]);
+  expect(all.folders).toMatchObject([{ name: 'Orders' }]);
+  expect(all.documents).toMatchObject([{ name: 'Read me' }]);
+  expect(all.examples).toMatchObject([{ name: 'Created', status: 201 }]);
+  const http = { connection: { type: 'http' }, messages: [] };
+  const [request] = all.requests;
+  expect(request).toMatchObject({
+    ...{ name: 'Create order', method: 'POST', url: '{{base}}/orders/:id?page=1', ...http },
+    ...{ headers: [{ key: 'X-Team' }], body: { type: 'raw', language: 'json' } },
+    auth: { type: 'basic' },
+  });
+  expect(request?.testScript).not.toBe('');
+  expect(all.examples[0]?.request).toMatchObject(http);
+
+  const workspaceId = workspaces.list()[0]?.id ?? '';
+  const [entry] = history.list(workspaceId, '');
+  expect(entry).toMatchObject({ type: 'http' });
+  expect(history.get(entry?.id ?? '').request).toMatchObject(http);
+  const [tab] = tabs.get(workspaceId).tabs;
+  expect(tab?.draft).toMatchObject({ url: '{{base}}/changed', ...http });
+  expect(tab?.draftBase).toMatchObject(http);
+
+  // It can be changed as before.
+  const changed = library.updateRequest(request?.id ?? '', { method: 'PUT' }, localActor);
+  expect(changed).toMatchObject({ method: 'PUT', revision: (request?.revision ?? 0) + 1 });
 });
 
 describe('private data', () => {

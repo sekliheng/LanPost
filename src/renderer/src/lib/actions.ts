@@ -9,6 +9,7 @@ import {
   contentOf,
   emptyRequest,
   type RequestContent,
+  typeOf,
   type RequestData,
 } from '../../../shared/requests.ts';
 import type { ScriptToApprove } from '../../../shared/scripts.ts';
@@ -17,6 +18,19 @@ import { readCurl } from '../../../shared/transfer/curl.ts';
 import { Report, type ReportEntry } from '../../../shared/transfer/report.ts';
 import type { Secrets } from '../../../shared/transfer/tree.ts';
 import type { Settings } from '../../../shared/settings.ts';
+import {
+  describePayload,
+  typeLabels,
+  type RequestType,
+  type SavedMessage,
+} from '../../../shared/realtime/request.ts';
+import {
+  compose,
+  composed,
+  isOpen,
+  openConnections,
+  useConnections,
+} from '../stores/connections.ts';
 import { logSend } from '../stores/console.ts';
 import { activeWorkspace, getReady, inOrder, useData, type Ready } from '../stores/data.ts';
 import {
@@ -156,13 +170,33 @@ export async function editField(field: FieldEdit): Promise<void> {
 
 // Workspaces
 
-export const switchWorkspace = (id: string) => updateSettings({ activeWorkspaceId: id });
+const showWorkspace = (id: string) => updateSettings({ activeWorkspaceId: id });
+
+/** Tabs close with their workspace, and connections with their tabs. So this asks first. */
+function onceDisconnected(run: () => void): void {
+  const { length } = openConnections();
+  if (length === 0) return run();
+  openDialog({
+    kind: 'confirm',
+    title: length === 1 ? 'Close the open connection?' : `Close ${length} open connections?`,
+    message: 'Connections only stay open in the workspace you are in. Their messages are not kept.',
+    confirm: 'Disconnect and continue',
+    run,
+  });
+}
+
+export const switchWorkspace = (id: string) =>
+  id === activeWorkspace(getReady()).id
+    ? showWorkspace(id)
+    : onceDisconnected(() => showWorkspace(id));
 
 export const createWorkspace = () =>
-  askName('New workspace', 'Create', '', async (name) => {
-    const { id } = await unwrap(api.createWorkspace({ name }));
-    switchWorkspace(id);
-  });
+  onceDisconnected(() =>
+    askName('New workspace', 'Create', '', async (name) => {
+      const { id } = await unwrap(api.createWorkspace({ name }));
+      showWorkspace(id);
+    }),
+  );
 
 export function renameWorkspace(): void {
   const { id, name } = activeWorkspace(getReady());
@@ -173,7 +207,7 @@ export function renameWorkspace(): void {
 
 export function deleteWorkspace(): void {
   const { id, name } = activeWorkspace(getReady());
-  attempt(async () => {
+  const remove = async () => {
     await unwrap(api.deleteWorkspace({ id }));
     notify({
       tone: 'info',
@@ -187,7 +221,8 @@ export function deleteWorkspace(): void {
           }),
       },
     });
-  });
+  };
+  onceDisconnected(() => attempt(remove));
 }
 
 // Projects, folders, requests and examples
@@ -213,12 +248,14 @@ export const createFolder = (parent: RecordRef) =>
     useUi.setState({ revealed: id });
   });
 
-export const createRequest = (parent: RecordRef) =>
+export const newRequestLabel = (type: RequestType) =>
+  type === 'http' ? 'New request' : `New ${typeLabels[type]} request`;
+
+export const createRequest = (parent: RecordRef, type: RequestType) =>
   attempt(async () => {
-    const content = emptyRequest();
-    const made = await make({
-      ...{ kind: 'createRequest', ...placeIn(parent), name: 'New request', content },
-    });
+    const content = emptyRequest(type);
+    const name = newRequestLabel(type);
+    const made = await make({ kind: 'createRequest', ...placeIn(parent), name, content });
     useUi.setState({ revealed: made.id });
     openRecord(made);
   });
@@ -352,7 +389,12 @@ function closeLostTabs(before: Ready, now: Ready): void {
         rootOfOpenItem(tab, before) !== undefined &&
         rootOfOpenItem(tab, now) === undefined,
     );
+  const cut = lost.filter(({ id }) => isOpen(id)).map((tab) => recordOf(tab, before)?.name);
   for (const { id } of lost) discardTab(id);
+  if (cut.length > 0) {
+    const names = cut.map((name) => `“${name}”`).join(', ');
+    notify({ tone: 'info', message: `Disconnected ${names}, because it is no longer here.` });
+  }
 }
 
 /** Tabs that are being saved. Their edits are brought up to date once that is done. */
@@ -426,6 +468,7 @@ function currentProject(): string | null {
 
 export const openUnsaved = (content: RequestData | RequestContent, projectId = currentProject()) =>
   openTab(newTab({ draft: { ...emptyRequest(), ...content }, projectId }));
+export const openNew = (type: RequestType) => openUnsaved(emptyRequest(type));
 
 /** Opens the runner for a project or folder. */
 export const openRunner = (id: string) => openPage('runner', id);
@@ -468,8 +511,18 @@ export const setTabProject = (tabId: string, projectId: string | null) =>
 export function closeTab(id: string): void {
   const tab = getTab(id);
   if (!tab) return;
-  if (isUnsaved(tab)) openDialog({ kind: 'close-tab', tabId: id });
-  else discardTab(id);
+  const close = () => {
+    if (isUnsaved(tab)) openDialog({ kind: 'close-tab', tabId: id });
+    else discardTab(id);
+  };
+  if (!isOpen(id)) return close();
+  openDialog({
+    kind: 'confirm',
+    title: 'Disconnect and close the tab?',
+    message: 'The connection of this tab is still open. Its messages are not kept.',
+    confirm: 'Disconnect and close',
+    run: close,
+  });
 }
 
 export function discardTab(id: string): void {
@@ -717,6 +770,7 @@ export function send(tabId: string): void {
   const { responses, workspaceId } = useTabs.getState();
   if (tab?.kind !== 'request' || !workspaceId || responses[tabId]?.status === 'sending') return;
   const request = tabContent(tab, requestOf(tab));
+  if (typeOf(request) !== 'http') return sendMessage(tabId);
   const sendId = crypto.randomUUID();
   const previous = responses[tabId];
   setResponse(tabId, { status: 'sending', sendId, startedAt: Date.now() });
@@ -749,6 +803,86 @@ export function send(tabId: string): void {
     },
   );
 }
+
+// Connections
+
+export function connect(tabId: string): void {
+  const tab = getTab(tabId);
+  const { workspaceId } = useTabs.getState();
+  if (tab?.kind !== 'request' || !workspaceId || isOpen(tabId)) return;
+  const request = tabContent(tab, requestOf(tab));
+  const requestId = requestOf(tab)?.id ?? null;
+  const projectId = projectOfTab(tab);
+  attempt(() => unwrap(api.openConnection({ tabId, workspaceId, requestId, projectId, request })));
+}
+
+export const disconnect = (tabId: string, how: { code?: number; reason?: string } = {}) =>
+  attempt(() => unwrap(api.closeConnection({ tabId, ...how })));
+
+/** Sends a saved message, or what is in the composer of the tab. */
+export function sendMessage(tabId: string, payload = composed(tabId)): void {
+  if (useConnections.getState()[tabId]?.status.phase !== 'connected') {
+    notify({ tone: 'info', message: 'Connect first, then send the message.' });
+    return;
+  }
+  attempt(() => unwrap(api.sendMessage({ tabId, message: { type: 'websocket', payload } })));
+}
+
+const messagesOf = (tabId: string): readonly SavedMessage[] => {
+  const tab = getTab(tabId);
+  return tab ? tabContent(tab, requestOf(tab)).messages : [];
+};
+
+/** Adds what is in the composer to the request. It is kept once the request is saved. */
+export const keepMessage = (tabId: string) =>
+  askName(
+    'Save message',
+    'Save',
+    describePayload(composed(tabId)).replace(/\s+/g, ' ').trim().slice(0, 40) || 'Message',
+    (name) => {
+      const id = crypto.randomUUID();
+      const message: SavedMessage = { type: 'websocket', id, name, payload: composed(tabId) };
+      editRequest(tabId, { messages: [...messagesOf(tabId), message] });
+      return Promise.resolve();
+    },
+  );
+
+const changeMessage = (tabId: string, id: string, changes: Partial<SavedMessage>) =>
+  editRequest(tabId, {
+    messages: messagesOf(tabId).map((m) => (m.id === id ? { ...m, ...changes } : m)),
+  });
+
+export const renameMessage = (tabId: string, { id, name }: SavedMessage) =>
+  askName('Rename message', 'Rename', name, (next) => {
+    changeMessage(tabId, id, { name: next });
+    return Promise.resolve();
+  });
+export const replaceMessage = (tabId: string, { id }: SavedMessage) =>
+  changeMessage(tabId, id, { payload: composed(tabId) });
+export const deleteMessage = (tabId: string, { id }: SavedMessage) =>
+  editRequest(tabId, { messages: messagesOf(tabId).filter((m) => m.id !== id) });
+
+/** Puts a saved message in the composer. Asks before it replaces something typed. */
+export function editMessage(tabId: string, { name, payload }: SavedMessage): void {
+  const typed = describePayload(composed(tabId)).trim();
+  const isKnown = messagesOf(tabId).some((m) => describePayload(m.payload).trim() === typed);
+  const run = () => compose(tabId, payload);
+  if (typed === '' || isKnown || composed(tabId).format === 'file') return run();
+  openDialog({
+    ...{ kind: 'confirm', title: `Put “${name}” in the editor?`, confirm: 'Replace', run },
+    message: 'It replaces the message you have typed, which is not saved.',
+  });
+}
+
+const saveFile = (save: () => Promise<string | null>) =>
+  attempt(async () => {
+    const name = await save();
+    if (name) notify({ tone: 'info', message: `Saved “${name}”` });
+  });
+export const saveMessageToFile = (tabId: string, seq: number) =>
+  saveFile(() => unwrap(api.saveMessage({ tabId, seq })));
+export const exportMessages = (tabId: string) =>
+  saveFile(() => unwrap(api.exportMessages({ tabId })));
 
 /** Shows scripts that someone else wrote. `run` starts once the user has allowed them. */
 export const askToRun = (scripts: readonly ScriptToApprove[], run: () => void) =>

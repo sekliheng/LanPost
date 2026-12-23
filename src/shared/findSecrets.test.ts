@@ -36,6 +36,15 @@ describe('finding secrets', () => {
     expect(findInRequest({ ...emptyRequest(), url: 'https://x/a', body })).toEqual([]);
   });
 
+  it('names saved messages', () => {
+    const message = (name: string, text: string) => ({
+      ...{ type: 'websocket' as const, id: crypto.randomUUID(), name },
+      payload: { format: 'text' as const, text },
+    });
+    const messages = [message('Login', '{"token":"abcd12345"}'), message('Hi', 'hello')];
+    expect(findInRequest({ ...emptyRequest('websocket'), messages })).toEqual(['Message “Login”']);
+  });
+
   it('looks in responses, except for cookies, which are not shared', () => {
     expect(findInResponse([['Set-Cookie', 'sid=1234567']], `{"token":"${jwt}"}`)).toEqual([
       'Response body',

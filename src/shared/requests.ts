@@ -1,9 +1,14 @@
 import { z } from 'zod';
 import { authSchema, emptyAuth } from './auth.ts';
+import { fileRefSchema, type FileRef } from './fileRef.ts';
+import {
+  connectionSchema,
+  emptyConnections,
+  savedMessageSchema,
+  type RequestType,
+} from './realtime/request.ts';
 
-/** Points to a file on this computer. The path itself stays in main, in local_values. */
-export const fileRefSchema = z.object({ fileId: z.uuid(), fileName: z.string() });
-export type FileRef = z.infer<typeof fileRefSchema>;
+export { fileRefSchema, type FileRef };
 
 export const rowSchema = z.object({
   id: z.uuid(),
@@ -78,6 +83,10 @@ export const requestDataSchema = z.object({
   body: bodySchema,
   auth: authSchema,
   settings: requestSettingsSchema,
+  /** Which type of request it is, with the settings only that type has. */
+  connection: connectionSchema,
+  /** Saved messages, for types that send more than one. */
+  messages: z.array(savedMessageSchema),
 });
 export type RequestData = z.infer<typeof requestDataSchema>;
 
@@ -92,7 +101,16 @@ export const requestContentFields = Object.keys(
   requestContentSchema.shape,
 ) as (keyof RequestContent)[];
 
-export const emptyRequestData = (): RequestData => ({
+export const typeOf = ({ connection }: Pick<RequestData, 'connection'>): RequestType =>
+  connection.type;
+
+const badges: Record<Exclude<RequestType, 'http'>, string> = { websocket: 'WS' };
+
+/** The short mark in lists: the method, or the type if it has none. */
+export const badgeOf = ({ connection, method }: Pick<RequestData, 'connection' | 'method'>) =>
+  connection.type === 'http' ? method : badges[connection.type];
+
+export const emptyRequestData = (type: RequestType = 'http'): RequestData => ({
   description: '',
   method: 'GET',
   url: '',
@@ -102,10 +120,12 @@ export const emptyRequestData = (): RequestData => ({
   body: { type: 'none' },
   auth: emptyAuth.inherit,
   settings: defaultRequestSettings,
+  connection: emptyConnections[type],
+  messages: [],
 });
 
-export const emptyRequest = (): RequestContent => ({
-  ...emptyRequestData(),
+export const emptyRequest = (type: RequestType = 'http'): RequestContent => ({
+  ...emptyRequestData(type),
   preRequestScript: '',
   testScript: '',
 });

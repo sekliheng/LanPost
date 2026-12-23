@@ -144,7 +144,7 @@ test('an imported folder runs with a CSV file after its scripts are allowed', as
   await dialog.getByRole('button', { name: 'Allow and run' }).click();
   const results = page.getByRole('region', { name: 'Results' });
   await expect(results).toContainText('Finished');
-  await expect(results).toContainText('6 of 6 sent');
+  await expect(results).toContainText('6 of 6 done');
   await expect(results).toContainText('2 tests passed, 1 failed');
   const once = (pet: string) => [`/pets/${pet}`, '/ping'];
   expect(received).toEqual([...once('rex'), ...once('bad'), ...once('bo')]);
@@ -165,7 +165,7 @@ test('an imported folder runs with a CSV file after its scripts are allowed', as
   await page.getByRole('checkbox', { name: 'Stop at the first failure' }).check();
   await page.getByRole('button', { name: 'Run again' }).click();
   await expect(results).toContainText('Stopped before the end');
-  await expect(results).toContainText('3 of 6 sent');
+  await expect(results).toContainText('3 of 6 done');
 });
 
 test('a script from another person is shown before it runs, and again when it changes', async ({

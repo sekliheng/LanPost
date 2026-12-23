@@ -34,5 +34,11 @@ export function safeContent(content: RequestData, change: ChangeId): RequestData
     if (source.type !== 'form-data') return source;
     return { ...source, rows: source.rows.map((row) => ({ ...row, file: file(row.file) })) };
   };
-  return { ...content, auth: safeAuth(content.auth, change), body: body(content.body) };
+  const messages = content.messages.map((message) => {
+    const { payload } = message;
+    if (payload.format !== 'file') return message;
+    return { ...message, payload: { ...payload, file: file(payload.file) } };
+  });
+  const auth = safeAuth(content.auth, change);
+  return { ...content, auth, body: body(content.body), messages };
 }

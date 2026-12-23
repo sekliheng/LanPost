@@ -1,5 +1,6 @@
 import { Code } from 'lucide-react';
 import { Tabs } from 'radix-ui';
+import { useId } from 'react';
 import { commonHeaders, commonHeaderValues } from '../../../shared/headers.ts';
 import {
   MAX_TIMEOUT_MS,
@@ -28,7 +29,7 @@ import { Button, Checkbox, inputStyle, methodColor, tabStyle, Tooltip } from './
 
 const methods = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'];
 
-type Edit = (changes: Partial<RequestContent>) => void;
+export type Edit = (changes: Partial<RequestContent>) => void;
 
 export function UrlBar({
   tabId,
@@ -44,7 +45,7 @@ export function UrlBar({
   /** It belongs to someone else, so only a copy can be saved. */
   isCopy: boolean;
 }) {
-  const { method, url, params, pathVariables } = content;
+  const { method } = content;
   const edit: Edit = (changes) => editRequest(tabId, changes);
   return (
     <form
@@ -65,25 +66,16 @@ export function UrlBar({
           boxClassName="w-24 shrink-0"
           className={`${inputStyle} h-8 rounded-r-none border-r-0 font-semibold ${methodColor(method)}`}
         />
-        <Autocomplete
-          aria-label="URL"
+        <UrlField
           placeholder="Enter a URL, such as localhost:3000/users/:id"
-          value={url}
-          onValueChange={(next) => {
-            edit({
-              url: next,
-              params: paramsFromUrl(next, params),
-              pathVariables: pathVariablesFromUrl(next, pathVariables),
-            });
-          }}
-          boxClassName="flex-1"
+          content={content}
+          edit={edit}
           onPaste={(event) => {
             const text = event.clipboardData.getData('text');
             if (!isCurl(text)) return;
             event.preventDefault();
             pasteCurl(tabId, text);
           }}
-          className={`${inputStyle} h-8 rounded-l-none font-mono text-xs`}
         />
       </div>
       {isSending ? (
@@ -97,11 +89,7 @@ export function UrlBar({
           </Button>
         </Tooltip>
       )}
-      <Tooltip label={`Save (${shortcutText('save')})`}>
-        <Button className="h-8" disabled={!canSave} onClick={() => saveTab(tabId)}>
-          {isCopy ? 'Save a copy…' : 'Save'}
-        </Button>
-      </Tooltip>
+      <SaveButton {...{ tabId, canSave, isCopy }} />
       <Tooltip label="Show as code">
         <Button
           className="h-8 px-2"
@@ -114,6 +102,49 @@ export function UrlBar({
     </form>
   );
 }
+
+/** The URL, with the tables for params and path variables kept in step. */
+export function UrlField({
+  content: { url, params, pathVariables },
+  edit,
+  ...props
+}: Pick<React.ComponentProps<typeof Autocomplete>, 'placeholder' | 'onPaste'> & {
+  content: RequestContent;
+  edit: Edit;
+}) {
+  return (
+    <Autocomplete
+      aria-label="URL"
+      value={url}
+      onValueChange={(next) => {
+        edit({
+          url: next,
+          params: paramsFromUrl(next, params),
+          pathVariables: pathVariablesFromUrl(next, pathVariables),
+        });
+      }}
+      boxClassName="flex-1"
+      className={`${inputStyle} h-8 rounded-l-none font-mono text-xs`}
+      {...props}
+    />
+  );
+}
+
+export const SaveButton = ({
+  tabId,
+  canSave,
+  isCopy,
+}: {
+  tabId: string;
+  canSave: boolean;
+  isCopy: boolean;
+}) => (
+  <Tooltip label={`Save (${shortcutText('save')})`}>
+    <Button className="h-8" disabled={!canSave} onClick={() => saveTab(tabId)}>
+      {isCopy ? 'Save a copy…' : 'Save'}
+    </Button>
+  </Tooltip>
+);
 
 export function RequestEditor({
   tab,
@@ -129,12 +160,9 @@ export function RequestEditor({
     `${tabId}:pane`,
     content.body.type === 'none' ? 'params' : 'body',
   );
-  const { url, params, pathVariables, headers, body, auth } = content;
+  const { params, pathVariables, headers, body, auth } = content;
   const { preRequestScript, testScript } = content;
   const edit: Edit = (changes) => editRequest(tabId, changes);
-  const count = (used: number) => (used > 0 ? ` (${used})` : '');
-  const enabled = (rows: readonly { enabled: boolean }[]) =>
-    rows.filter((row) => row.enabled).length;
 
   return (
     <Tabs.Root value={pane} onValueChange={setPane} className="flex h-full flex-col">
@@ -166,13 +194,7 @@ export function RequestEditor({
       </Tabs.List>
 
       <Tabs.Content value="params" className="min-h-0 flex-1 overflow-y-auto pb-4">
-        <KeyValueTable
-          title="Query params"
-          noun="param"
-          rows={params}
-          onChange={(rows) => edit({ params: rows, url: urlWithParams(url, rows) })}
-        />
-        {pathVariables.length > 0 && <PathVariables content={content} edit={edit} />}
+        <ParamsPane content={content} edit={edit} />
       </Tabs.Content>
       <Tabs.Content value="auth" className="min-h-0 flex-1 overflow-y-auto p-4">
         <AuthEditor
@@ -184,14 +206,7 @@ export function RequestEditor({
         />
       </Tabs.Content>
       <Tabs.Content value="headers" className="min-h-0 flex-1 overflow-y-auto pb-4">
-        <KeyValueTable
-          title="Headers"
-          noun="header"
-          rows={headers}
-          onChange={(rows) => edit({ headers: rows })}
-          keySuggestions={commonHeaders}
-          valueSuggestions={(key) => commonHeaderValues[key.trim().toLowerCase()] ?? []}
-        />
+        <HeadersTable content={content} edit={edit} />
         <p className="px-2 pt-2 text-xs text-muted">
           Host, User-Agent, Accept, Accept-Encoding, Content-Type and Content-Length are added when
           needed. Set one here to replace it. The console shows exactly what was sent.
@@ -211,17 +226,48 @@ export function RequestEditor({
         <SettingsEditor content={content} edit={edit} />
       </Tabs.Content>
       <Tabs.Content value="description" className="min-h-0 flex-1 p-2">
-        <textarea
-          aria-label="Description"
-          placeholder="What this request is for"
-          value={content.description}
-          onChange={(event) => edit({ description: event.target.value })}
-          className="h-full w-full resize-none rounded border border-line bg-canvas p-2 select-text"
-        />
+        <DescriptionField content={content} edit={edit} />
       </Tabs.Content>
     </Tabs.Root>
   );
 }
+
+export const count = (used: number) => (used > 0 ? ` (${used})` : '');
+export const enabled = (rows: readonly { enabled: boolean }[]) =>
+  rows.filter((row) => row.enabled).length;
+
+export const ParamsPane = ({ content, edit }: { content: RequestContent; edit: Edit }) => (
+  <>
+    <KeyValueTable
+      title="Query params"
+      noun="param"
+      rows={content.params}
+      onChange={(rows) => edit({ params: rows, url: urlWithParams(content.url, rows) })}
+    />
+    {content.pathVariables.length > 0 && <PathVariables content={content} edit={edit} />}
+  </>
+);
+
+export const HeadersTable = ({ content, edit }: { content: RequestContent; edit: Edit }) => (
+  <KeyValueTable
+    title="Headers"
+    noun="header"
+    rows={content.headers}
+    onChange={(rows) => edit({ headers: rows })}
+    keySuggestions={commonHeaders}
+    valueSuggestions={(key) => commonHeaderValues[key.trim().toLowerCase()] ?? []}
+  />
+);
+
+export const DescriptionField = ({ content, edit }: { content: RequestContent; edit: Edit }) => (
+  <textarea
+    aria-label="Description"
+    placeholder="What this request is for"
+    value={content.description}
+    onChange={(event) => edit({ description: event.target.value })}
+    className="h-full w-full resize-none rounded border border-line bg-canvas p-2 select-text"
+  />
+);
 
 function PathVariables({ content, edit }: { content: RequestContent; edit: Edit }) {
   const { pathVariables } = content;
@@ -440,45 +486,78 @@ function SettingsEditor({ content, edit }: { content: RequestContent; edit: Edit
     edit({ settings: { ...settings, ...changes } });
   return (
     <div className="flex max-w-lg flex-col gap-4">
-      <div className="flex items-start gap-3">
-        <div className="flex-1">
-          <label htmlFor="timeout">Timeout in seconds</label>
-          <p id="timeout-help" className="text-xs text-muted">
-            Stop after hearing nothing from the server for this long. 0 means wait forever.
-          </p>
-        </div>
-        <input
-          id="timeout"
-          type="number"
-          min={0}
-          max={MAX_TIMEOUT_MS / 1000}
-          step="any"
-          aria-describedby="timeout-help"
-          value={settings.timeoutMs / 1000}
-          onChange={(event) => {
-            const ms = Math.round(event.target.valueAsNumber * 1000);
-            if (ms >= 0) change({ timeoutMs: Math.min(ms, MAX_TIMEOUT_MS) });
-          }}
-          className={`${inputStyle} w-24`}
-        />
-      </div>
+      <NumberSetting
+        label="Timeout in seconds"
+        help="Stop after hearing nothing from the server for this long. 0 means wait forever."
+        value={settings.timeoutMs / 1000}
+        max={MAX_TIMEOUT_MS / 1000}
+        onChange={(seconds) => change({ timeoutMs: Math.round(seconds * 1000) })}
+      />
       <Toggle
         label="Follow redirects"
         help="Go on to the new address when the server answers with one, up to 10 times."
         checked={settings.followRedirects}
         onChange={(followRedirects) => change({ followRedirects })}
       />
-      <Toggle
-        label="Verify TLS certificate"
-        help="Turn this off only for servers you trust. Others on the network could then read or change the traffic."
-        checked={settings.verifyTls}
-        onChange={(verifyTls) => change({ verifyTls })}
+      <VerifyTls checked={settings.verifyTls} onChange={(verifyTls) => change({ verifyTls })} />
+    </div>
+  );
+}
+
+export const VerifyTls = (props: { checked: boolean; onChange: (checked: boolean) => void }) => (
+  <Toggle
+    label="Verify TLS certificate"
+    help="Turn this off only for servers you trust. Others on the network could then read or change the traffic."
+    {...props}
+  />
+);
+
+export function NumberSetting({
+  label,
+  help,
+  value,
+  onChange,
+  min = 0,
+  max,
+  isWhole = false,
+}: {
+  label: string;
+  help: string;
+  value: number;
+  /** Only called with a number that is allowed. */
+  onChange: (value: number) => void;
+  min?: number;
+  max: number;
+  isWhole?: boolean;
+}) {
+  const id = useId();
+  return (
+    <div className="flex items-start gap-3">
+      <div className="flex-1">
+        <label htmlFor={id}>{label}</label>
+        <p id={`${id}-help`} className="text-xs text-muted">
+          {help}
+        </p>
+      </div>
+      <input
+        id={id}
+        type="number"
+        min={min}
+        max={max}
+        step={isWhole ? 1 : 'any'}
+        aria-describedby={`${id}-help`}
+        value={value}
+        onChange={(event) => {
+          const next = event.target.valueAsNumber;
+          if (next >= min && (!isWhole || Number.isInteger(next))) onChange(Math.min(next, max));
+        }}
+        className={`${inputStyle} w-24`}
       />
     </div>
   );
 }
 
-function Toggle({
+export function Toggle({
   label,
   help,
   checked,

@@ -45,7 +45,7 @@ describe('results', () => {
   const result: RunResult = {
     ...{ index: 0, iteration: 1, requestId: crypto.randomUUID(), name: '=1+1', path: ['A', 'B'] },
     ...{ method: 'GET', url: 'http://h/', status: 200, statusText: 'OK', timeMs: 1.6, size: 2 },
-    ...{ error: null, isFailed: true },
+    ...{ error: null, isFailed: true, skipped: null },
     report: {
       tests: [
         { name: 'a', status: 'passed', message: '', source: 's' },

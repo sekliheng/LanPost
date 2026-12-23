@@ -27,7 +27,7 @@ import {
 } from '../../shared/records.ts';
 
 /** Raise this when an older version could misunderstand a message. */
-export const PROTOCOL = 3;
+export const PROTOCOL = 4;
 
 /** Largest messages. Both can hold an example, which is a whole response. */
 export const MAX_FROM_PEER = 8 * 1024 * 1024;

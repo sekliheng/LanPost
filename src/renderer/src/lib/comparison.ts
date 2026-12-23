@@ -1,4 +1,9 @@
 import { authLabels, type Auth, type SecretText } from '../../../shared/auth.ts';
+import {
+  describePayload,
+  formatLabels,
+  type Connection,
+} from '../../../shared/realtime/request.ts';
 import type { ContentGroup } from '../../../shared/merge.ts';
 import type { Body, FormRow, RequestContent, Row } from '../../../shared/requests.ts';
 
@@ -34,6 +39,17 @@ function describeBody(body: Body): string {
   }
 }
 
+function describeConnection(connection: Connection): string {
+  if (connection.type === 'http') return '';
+  const { subprotocols, maxMessageMb, pingSeconds, retry } = connection;
+  return [
+    `Subprotocols: ${subprotocols || 'none'}`,
+    `Largest message: ${maxMessageMb} MB`,
+    `Ping: ${pingSeconds === 0 ? 'off' : `every ${pingSeconds} seconds`}`,
+    `Reconnect: ${retry.enabled ? `up to ${retry.maxAttempts} times` : 'no'}`,
+  ].join('\n');
+}
+
 /** One part of a request as text, for comparing two versions. Secrets are never shown. */
 export function describePart(content: RequestContent, part: ContentGroup): string {
   switch (part) {
@@ -54,6 +70,14 @@ export function describePart(content: RequestContent, part: ContentGroup): strin
       return content.preRequestScript;
     case 'testScript':
       return content.testScript;
+    case 'connection':
+      return describeConnection(content.connection);
+    case 'messages':
+      return content.messages
+        .map(({ name, payload }) => {
+          return `${name} (${formatLabels[payload.format]})\n${describePayload(payload)}`;
+        })
+        .join('\n\n');
     case 'settings': {
       const { timeoutMs, followRedirects, verifyTls } = content.settings;
       return [

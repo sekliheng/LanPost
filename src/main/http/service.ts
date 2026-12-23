@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { IpcInput, IpcOutput } from '../../shared/ipc.ts';
+import { typeOf } from '../../shared/requests.ts';
+import { AppError } from '../services/errors.ts';
 import { RequestRun, type Executed, type RunTools } from './requestRun.ts';
 
 /** Sends requests for the UI, keeps their responses and writes the history. */
@@ -14,6 +16,9 @@ export class HttpService {
   async send(input: IpcInput<'http:send'>): Promise<IpcOutput<'http:send'>> {
     const { library, scriptTrust } = this.#tools.services;
     const { sendId, tabId, workspaceId, requestId, projectId, request, name } = input;
+    if (typeOf(request) !== 'http') {
+      throw new AppError('invalid_input', 'This type of request is connected, not sent.');
+    }
     const place = (requestId && library.placeOf(requestId)) || { projectId, folderId: null };
     const scripts = library.scriptsFor({ ...request, id: requestId, name }, place);
     const all = [...scripts.preRequest, ...scripts.test];
@@ -63,6 +68,7 @@ export class HttpService {
         workspaceId,
         requestId,
         sentAt,
+        type: 'http',
         method: first?.method ?? request.method,
         url: first?.url ?? request.url,
         status: outcome.ok ? outcome.status : null,

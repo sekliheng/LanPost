@@ -8,6 +8,7 @@ import type { FileRef } from '../../shared/requests.ts';
 import type { DataPreview, RunExport } from '../../shared/runner.ts';
 import type { RunnerService } from '../http/runner.ts';
 import type { BodyStore, StoredResponse } from '../http/bodyStore.ts';
+import type { ConnectionManager } from '../realtime/manager.ts';
 import { AppError } from '../services/errors.ts';
 import type { LocalValues } from '../services/localValues.ts';
 
@@ -98,6 +99,38 @@ export async function saveResults(
   }
   return basename(filePath);
 }
+
+/** Asks where to save, and saves there. Returns the file name, or null if the user cancelled. */
+async function saveWith(name: string, save: (path: string) => Promise<void>) {
+  const window = parentWindow();
+  if (!window) return null;
+  const { filePath } = await dialog.showSaveDialog(window, {
+    defaultPath: join(app.getPath('downloads'), name),
+  });
+  if (!filePath) return null;
+  try {
+    await save(filePath);
+  } catch (error) {
+    if (error instanceof AppError) throw error;
+    throw new AppError('not_allowed', `The file was not saved. ${(error as Error).message}`);
+  }
+  return basename(filePath);
+}
+
+export async function saveMessage(
+  connections: ConnectionManager,
+  tabId: string,
+  seq: number,
+): Promise<string | null> {
+  const name = connections.nameFor(tabId, seq);
+  if (name === undefined) {
+    throw new AppError('not_found', 'This message is no longer in the log.');
+  }
+  return saveWith(name, (path) => connections.saveMessage(tabId, seq, path));
+}
+
+export const exportMessages = (connections: ConnectionManager, tabId: string) =>
+  saveWith('messages.json', (path) => connections.exportLog(tabId, path));
 
 const extensions: Record<string, string> = {
   'application/json': '.json',

@@ -1,15 +1,25 @@
 import { z } from 'zod';
 import { BACKUP_FORMAT } from '../app.ts';
 import { safeAuth, safeContent } from './clean.ts';
-import { ImportError, type Fields, type Report } from './report.ts';
-import { projectTreeSchema, type ProjectTree, type Secrets, type TreeItem } from './tree.ts';
+import { emptyConnections } from '../realtime/request.ts';
+import { typeOf } from '../requests.ts';
+import { asFields, asList, ImportError, type Fields, type Report } from './report.ts';
+import {
+  projectTreeSchema,
+  requestsIn,
+  type ProjectTree,
+  type Secrets,
+  type TreeItem,
+} from './tree.ts';
 
 /** Goes up when an older app could not read a new file correctly. */
-const VERSION = 1;
+const VERSION = 2;
+/** The first version that knows types of requests other than HTTP. */
+const WITH_TYPES = 2;
 
 const backupSchema = z.object({
   format: z.literal(BACKUP_FORMAT),
-  version: z.literal(VERSION),
+  version: z.number().int().min(1).max(VERSION),
   exportedAt: z.string(),
   project: projectTreeSchema,
   /** Passwords and tokens by ID. Null if they were left out. */
@@ -19,14 +29,37 @@ const backupSchema = z.object({
 export const isBackup = (source: Fields): boolean => source['format'] === BACKUP_FORMAT;
 
 export function writeBackup(project: ProjectTree, secrets: Secrets | null, now: Date): string {
+  // An older app can read a file that only holds what it knows.
+  const isPlain = [...requestsIn(project.items)].every(
+    ({ request }) => typeOf(request.content) === 'http',
+  );
   const backup: z.infer<typeof backupSchema> = {
     format: BACKUP_FORMAT,
-    version: VERSION,
+    version: isPlain ? 1 : WITH_TYPES,
     exportedAt: now.toISOString(),
     project,
     secrets: secrets && Object.fromEntries(secrets),
   };
   return `${JSON.stringify(backup, null, 2)}\n`;
+}
+
+/** Files from before there were types only hold HTTP requests. */
+function withTypes(items: unknown): unknown {
+  const content = (value: unknown) => ({
+    connection: emptyConnections.http,
+    messages: [],
+    ...asFields(value),
+  });
+  if (!Array.isArray(items)) return items;
+  return items.map((value: unknown) => {
+    const item = asFields(value);
+    if (item['type'] === 'folder') return { ...item, items: withTypes(item['items']) };
+    const examples = asList(item['examples']).map((example) => {
+      const fields = asFields(example);
+      return { ...fields, request: content(fields['request']) };
+    });
+    return { ...item, content: content(item['content']), examples };
+  });
 }
 
 /** Gives every secret and file a new ID, so a file cannot name one that is already here. */
@@ -36,7 +69,11 @@ export function readBackup(source: Fields, secrets: Secrets, report: Report): Pr
       'This backup was made by a newer version. Update the app, then try again.',
     );
   }
-  const parsed = backupSchema.safeParse(source);
+  const upgraded = () => {
+    const old = asFields(source['project']);
+    return { ...source, project: { ...old, items: withTypes(old['items']) } };
+  };
+  const parsed = backupSchema.safeParse(source['version'] === 1 ? upgraded() : source);
   if (!parsed.success) {
     const [issue] = parsed.error.issues;
     throw new ImportError(
@@ -76,7 +113,7 @@ export function readBackup(source: Fields, secrets: Secrets, report: Report): Pr
     );
   const tree = { ...project, auth: safeAuth(project.auth, swap), items: items(project.items) };
   if (JSON.stringify(tree).includes('"fileId":"')) {
-    report.todo('Choose the files in request bodies again. A backup only has their names.');
+    report.todo('Choose the files in requests again. A backup only has their names.');
   }
   if (/"secretId":"/.test(JSON.stringify(tree)) && saved === null) {
     report.todo('Enter passwords and tokens again. The backup does not have them.');

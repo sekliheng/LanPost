@@ -15,11 +15,13 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Tree, type NodeApi, type NodeRendererProps, type TreeApi } from 'react-arborist';
+import { requestTypes } from '../../../shared/realtime/request.ts';
 import type { RecordRef } from '../../../shared/records.ts';
 import {
   createFolder,
   createProject,
   createRequest,
+  newRequestLabel,
   createWorkspace,
   deleteItem,
   deleteWorkspace,
@@ -100,7 +102,10 @@ function entriesFor(item: TreeItem, sharedIds: ReadonlySet<string>): MenuEntry[]
   const canChange = isEditable(item);
   const isParent = type === 'project' || type === 'folder';
   const making: MenuEntry[] = [
-    { label: 'New request', run: () => createRequest(ref) },
+    ...requestTypes.map((type) => ({
+      label: newRequestLabel(type),
+      run: () => createRequest(ref, type),
+    })),
     { label: 'New folder…', run: () => createFolder(ref) },
     ...(type === 'project' ? [{ label: 'New document…', run: () => createDocument(id) }] : []),
   ];

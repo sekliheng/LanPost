@@ -3,6 +3,7 @@ import { RadioGroup } from 'radix-ui';
 import { useState, type ReactNode } from 'react';
 import type { SettingsSecret } from '../../../shared/ipc.ts';
 import {
+  MESSAGE_LIMITS,
   themeSchema,
   type ClientCertificate,
   type ProxySettings,
@@ -48,6 +49,7 @@ export function SettingsPage() {
       <ProxySection />
       <CaSection />
       <ClientCertificateSection />
+      <MessagesSection />
       <Section id="about" title="About">
         <dl className="grid grid-cols-[8rem_1fr] gap-y-1.5">
           <dt className="text-muted">Version</dt>
@@ -224,6 +226,31 @@ function ProxySection() {
           />
         </div>
       )}
+    </Section>
+  );
+}
+
+function MessagesSection() {
+  const limit = useReady((s) => s.settings.messageLimit);
+  const [least, most] = MESSAGE_LIMITS;
+  return (
+    <Section
+      id="messages"
+      title="Message log"
+      help="How many messages each open connection keeps. When there are more, the oldest are removed. A change applies from the next time you connect."
+    >
+      <SavedField
+        label="Messages to keep"
+        inputMode="numeric"
+        value={String(limit)}
+        onSave={(text) => {
+          const messageLimit = Number(text);
+          if (Number.isInteger(messageLimit) && messageLimit >= least && messageLimit <= most) {
+            updateSettings({ messageLimit });
+          } else notify({ tone: 'error', message: `Enter a number from ${least} to ${most}.` });
+        }}
+        className="w-32"
+      />
     </Section>
   );
 }

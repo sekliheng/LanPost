@@ -35,6 +35,8 @@ export const runResultSchema = z.object({
   error: z.string().nullable(),
   report: scriptReportSchema,
   isFailed: z.boolean(),
+  /** Why it was not sent. A run only sends HTTP requests. */
+  skipped: z.string().nullable(),
 });
 export type RunResult = z.infer<typeof runResultSchema>;
 
@@ -70,14 +72,20 @@ interface Run {
 export function writeResults({ name, startedAt, state, results }: Run, format: RunExport): string {
   if (format === 'csv') return writeCsv(results);
   const failed = results.filter((result) => result.isFailed).length;
+  const skipped = results.filter((result) => result.skipped !== null).length;
   const run = {
     name,
     startedAt: new Date(startedAt).toISOString(),
     state,
-    summary: { requests: results.length, failedRequests: failed, tests: countTests(results) },
+    summary: {
+      requests: results.length - skipped,
+      failedRequests: failed,
+      skippedRequests: skipped,
+      tests: countTests(results),
+    },
     results: results.map(({ index, isFailed, report, ...result }) => {
       void index;
-      return { ...result, passed: !isFailed, ...report };
+      return { ...result, passed: !isFailed && result.skipped === null, ...report };
     }),
   };
   return `${JSON.stringify(run, null, 2)}\n`;
@@ -92,7 +100,7 @@ function writeCsv(results: readonly RunResult[]): string {
     const { report, error } = result;
     const { passed, failed } = countTests([result]);
     const problems = [
-      ...(error === null ? [] : [error]),
+      ...[error, result.skipped].filter((text) => text !== null),
       ...report.errors.map(({ source, message }) => `${source}: ${message}`),
       ...report.tests
         .filter((test) => test.status === 'failed')
@@ -101,7 +109,12 @@ function writeCsv(results: readonly RunResult[]): string {
     return [
       ...[result.iteration, result.path.join(' / '), result.name, result.method, result.url],
       ...[result.status ?? '', Math.round(result.timeMs), result.size ?? ''],
-      ...[result.isFailed ? 'Failed' : 'Passed', passed, failed, problems.join('\n')],
+      ...[
+        result.skipped ? 'Skipped' : result.isFailed ? 'Failed' : 'Passed',
+        passed,
+        failed,
+        problems.join('\n'),
+      ],
     ];
   });
   return [header, ...rows].map((row) => `${row.map(cellOf).join(',')}\r\n`).join('');

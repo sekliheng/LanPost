@@ -84,9 +84,20 @@ export const requestType: RecordType<RequestRecord> = {
     body: 'body',
     auth: 'auth',
     settings: 'settings',
+    connection: 'connection',
+    messages: 'messages',
     ...scriptColumns,
   },
-  json: ['params', 'pathVariables', 'headers', 'body', 'auth', 'settings'],
+  json: [
+    'params',
+    'pathVariables',
+    'headers',
+    'body',
+    'auth',
+    'settings',
+    'connection',
+    'messages',
+  ],
   projectId: (request) => request.projectId,
 };
 
@@ -222,6 +233,10 @@ export class LibraryService {
     actor: Actor,
     base?: number,
   ): RequestRecord {
+    const { connection } = changes;
+    if (connection && connection.type !== this.#records.get(requestType, id).connection.type) {
+      throw new AppError('not_allowed', 'The type of a request cannot be changed. Make a new one.');
+    }
     return this.#records.update(requestType, id, changes, actor, base);
   }
 

@@ -69,7 +69,11 @@ export class TransferService {
     const contentOf = (record: RequestData): RequestData => {
       const { description, method, url, params, pathVariables, headers, body, auth, settings } =
         record;
-      const content = { description, method, url, params, pathVariables, headers, body, settings };
+      const { connection, messages } = record;
+      const content = {
+        ...{ description, method, url, params, pathVariables, headers, body, settings },
+        ...{ connection, messages },
+      };
       return safeContent({ ...content, auth: authOf(auth) }, (id) => id);
     };
 

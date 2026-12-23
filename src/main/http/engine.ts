@@ -360,10 +360,15 @@ function checkedMethod(method: string): string {
 }
 
 /** Adds what the user left out. A header the user set always wins. */
-function requestHeaders(
-  { request, credentials = [], network }: EngineInput,
+/**
+ * The headers of the user, with auth and the app's name. What the user typed wins. Moves a user
+ * name in the URL to a header.
+ */
+export function baseHeaders(
+  request: Pick<RequestData, 'headers'>,
+  credentials: HeaderList,
+  userAgent: string,
   url: URL,
-  body: PreparedBody | undefined,
 ): HeaderList {
   const headers: HeaderList = request.headers
     .filter((row) => row.enabled && row.key.trim() !== '')
@@ -388,12 +393,24 @@ function requestHeaders(
     }
   }
   if (url.username !== '' || url.password !== '') {
-    const credentials = [url.username, url.password].map(decodeURIComponent).join(':');
-    add('Authorization', `Basic ${Buffer.from(credentials).toString('base64')}`);
+    const account = [url.username, url.password].map(decodeURIComponent).join(':');
+    add('Authorization', `Basic ${Buffer.from(account).toString('base64')}`);
     url.username = '';
     url.password = '';
   }
-  add('User-Agent', network.userAgent);
+  add('User-Agent', userAgent);
+  return headers;
+}
+
+function requestHeaders(
+  { request, credentials = [], network }: EngineInput,
+  url: URL,
+  body: PreparedBody | undefined,
+): HeaderList {
+  const headers = baseHeaders(request, credentials, network.userAgent, url);
+  const add = (name: string, value: string) => {
+    if (headerValue(headers, name) === undefined) headers.push([name, value]);
+  };
   add('Accept', '*/*');
   add('Accept-Encoding', 'gzip, deflate, br, zstd');
   if (body?.contentType) add('Content-Type', body.contentType);
@@ -419,7 +436,7 @@ const withoutCredentials = (headers: HeaderList, credentials: HeaderList = []): 
   );
 
 /** A Cookie header the user set replaces the saved cookies. */
-async function withCookies(
+export async function withCookies(
   headers: HeaderList,
   url: URL,
   cookies: Cookies | undefined,
@@ -431,7 +448,7 @@ async function withCookies(
   return [...headers, ['Cookie', text.join('; ')]];
 }
 
-const proxyOrigin = ({ host, port }: Proxy) =>
+export const proxyOrigin = ({ host, port }: Proxy) =>
   `http://${host.includes(':') ? `[${host}]` : host}:${port}`;
 
 function readHeaderText(text: string): HeaderList {

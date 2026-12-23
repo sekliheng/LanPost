@@ -1,5 +1,6 @@
 import type { Auth } from '../../shared/auth.ts';
 import type { IpcInput, IpcOutput } from '../../shared/ipc.ts';
+import { typeOf } from '../../shared/requests.ts';
 import { Resolver } from '../../shared/resolveRequest.ts';
 import { writeCode } from '../../shared/transfer/code.ts';
 import { plainRequest } from '../../shared/transfer/plainRequest.ts';
@@ -14,6 +15,9 @@ export async function generateCode(
   { library, localValues, settings, variables }: Services,
   { request, requestId, projectId, target, withSecrets }: IpcInput<'code:generate'>,
 ): Promise<IpcOutput<'code:generate'>> {
+  if (typeOf(request) !== 'http') {
+    throw new AppError('invalid_input', 'Only HTTP requests can be shown as code.');
+  }
   const place = (requestId && library.placeOf(requestId)) || { projectId, folderId: null };
   const environmentId = place.projectId && settings.get().activeEnvironments[place.projectId];
   const resolver = new Resolver(

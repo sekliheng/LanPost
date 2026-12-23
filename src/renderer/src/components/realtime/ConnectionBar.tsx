@@ -1,0 +1,123 @@
+import { ChevronDown } from 'lucide-react';
+import { isOpenPhase, phaseLabels, type Phase } from '../../../../shared/realtime/connection.ts';
+import { typeLabels } from '../../../../shared/realtime/request.ts';
+import { badgeOf, typeOf, type RequestContent } from '../../../../shared/requests.ts';
+import { connect, disconnect, editRequest } from '../../lib/actions.ts';
+import { useConnections } from '../../stores/connections.ts';
+import { openDialog } from '../../stores/ui.ts';
+import { SaveButton, UrlField } from '../RequestEditor.tsx';
+import { Button, inputStyle, methodColor } from '../ui.tsx';
+
+const phaseColors: Record<Phase, string> = {
+  disconnected: 'bg-line',
+  connecting: 'bg-post',
+  connected: 'bg-get',
+  reconnecting: 'bg-post',
+  disconnecting: 'bg-post',
+  error: 'bg-danger',
+};
+
+export const PhaseDot = ({ phase }: { phase: Phase }) => (
+  <span
+    aria-hidden
+    title={phaseLabels[phase]}
+    className={`size-2 shrink-0 rounded-full ${phaseColors[phase]}`}
+  />
+);
+
+export const usePhase = (tabId: string): Phase =>
+  useConnections((s) => s[tabId]?.status.phase) ?? 'disconnected';
+
+/** The state of the connection of a tab, for the list of tabs. */
+export function TabPhase({ tabId }: { tabId: string }) {
+  const phase = usePhase(tabId);
+  if (phase === 'disconnected') return null;
+  return (
+    <>
+      <PhaseDot phase={phase} />
+      <span className="sr-only">{phaseLabels[phase]}:</span>
+    </>
+  );
+}
+
+const placeholders = { websocket: 'Enter a URL, such as ws://localhost:3000/chat' };
+
+export function ConnectionBar({
+  tabId,
+  content,
+  canSave,
+  isCopy,
+}: {
+  tabId: string;
+  content: RequestContent;
+  canSave: boolean;
+  isCopy: boolean;
+}) {
+  const phase = usePhase(tabId);
+  const type = typeOf(content);
+  if (type === 'http') return null;
+  return (
+    <form
+      className="flex shrink-0 gap-2 p-2"
+      onSubmit={(event) => {
+        event.preventDefault();
+        connect(tabId);
+      }}
+    >
+      <div className="flex min-w-0 flex-1">
+        <span
+          title={typeLabels[type]}
+          className={`${inputStyle} flex h-8 w-14 shrink-0 items-center justify-center rounded-r-none border-r-0 font-semibold ${methodColor(badgeOf(content))}`}
+        >
+          {badgeOf(content)}
+        </span>
+        <UrlField
+          placeholder={placeholders[type]}
+          content={content}
+          edit={(changes) => editRequest(tabId, changes)}
+        />
+      </div>
+      <ConnectButton tabId={tabId} phase={phase} />
+      <SaveButton {...{ tabId, canSave, isCopy }} />
+    </form>
+  );
+}
+
+function ConnectButton({ tabId, phase }: { tabId: string; phase: Phase }) {
+  if (!isOpenPhase(phase)) {
+    return (
+      <Button type="submit" variant="primary" className="h-8 w-28 justify-center">
+        Connect
+      </Button>
+    );
+  }
+  if (phase === 'connected') {
+    return (
+      <div className="flex">
+        <Button
+          className="h-8 w-22 justify-center rounded-r-none"
+          onClick={() => disconnect(tabId)}
+        >
+          Disconnect
+        </Button>
+        <Button
+          className="h-8 rounded-l-none border-l-0 px-1"
+          aria-label="Disconnect with a code…"
+          title="Disconnect with a code…"
+          onClick={() => openDialog({ kind: 'disconnect', tabId })}
+        >
+          <ChevronDown size={14} />
+        </Button>
+      </div>
+    );
+  }
+  return (
+    <Button
+      className="h-8 w-28 justify-center"
+      disabled={phase === 'disconnecting'}
+      onClick={() => disconnect(tabId)}
+    >
+      {phase === 'disconnecting' ? 'Disconnecting…' : phase === 'connecting' ? 'Cancel' : 'Stop'}
+    </Button>
+  );
+}

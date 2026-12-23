@@ -3,6 +3,7 @@ import { migration002 } from './migrations/002-auth-in-requests.ts';
 import { migration003 } from './migrations/003-lan-sharing.ts';
 import { migration004 } from './migrations/004-lan-editing.ts';
 import { migration005 } from './migrations/005-scripts.ts';
+import { migration006 } from './migrations/006-realtime.ts';
 
 export interface Migration {
   version: number;
@@ -17,4 +18,5 @@ export const migrations: readonly Migration[] = [
   migration003,
   migration004,
   migration005,
+  migration006,
 ];

@@ -1,5 +1,7 @@
+import type { AddressInfo } from 'node:net';
 import { AxeBuilder } from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
+import { createWebSocketServer } from '../servers/websocket.ts';
 import { chooseFromMenu, enterName, expect, modifier, test } from './launch.ts';
 import { createProject, openNetwork, row, saveRequest, turnOn, url } from './two.ts';
 
@@ -60,6 +62,35 @@ for (const theme of ['light', 'dark'] as const) {
     await page.keyboard.press(`${modifier}+j`);
     await look('console');
     await page.keyboard.press(`${modifier}+j`);
+
+    const server = createWebSocketServer();
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const socket = `ws://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    await row(page, 'Shop').click({ button: 'right' });
+    await chooseFromMenu(page, 'New WebSocket request');
+    await look('WebSocket');
+    await url(page).fill(`${socket}/headers`);
+    await button('Connect').click();
+    const messages = page.getByRole('region', { name: 'Messages', exact: true });
+    await expect(messages.getByRole('listitem')).toHaveCount(2);
+    await button('Save message…').click();
+    await enterName(page, 'Hello');
+    await messages.getByRole('listitem').last().getByRole('button').click();
+    await expect(messages.locator('.view-lines')).toContainText('headers');
+    await look('message');
+    // Arrow keys go through the list.
+    await page.keyboard.press('ArrowUp');
+    await expect(messages.getByRole('listitem').first().getByRole('button')).toBeFocused();
+    await page.getByRole('tab', { name: 'Settings', exact: true }).click();
+    await look('WebSocket settings');
+    await button('Disconnect with a code…').click();
+    await look('disconnect');
+    await page.getByRole('dialog').getByRole('button', { name: 'Disconnect' }).click();
+    await url(page).fill(`${socket}/none`);
+    await button('Connect').click();
+    await expect(messages.getByRole('alert')).toBeVisible();
+    await look('refused');
+    server.close();
 
     await row(page, 'Shop').click({ button: 'right' });
     await look('menu');
