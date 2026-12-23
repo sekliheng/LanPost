@@ -99,3 +99,103 @@
 .drag {
   -webkit-app-region: drag;
 }
+
+.markdown {
+  max-width: 46rem;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  line-height: 1.6;
+
+  > * + * {
+    margin-top: 0.8em;
+  }
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    margin-top: 1.4em;
+    font-weight: 600;
+    line-height: 1.3;
+  }
+  > :first-child {
+    margin-top: 0;
+  }
+  h1 {
+    font-size: 1.6em;
+  }
+  h2 {
+    font-size: 1.3em;
+  }
+  h3 {
+    font-size: 1.1em;
+  }
+  ul,
+  ol {
+    padding-left: 1.6em;
+  }
+  ul {
+    list-style: disc;
+  }
+  ol {
+    list-style: decimal;
+  }
+  a {
+    color: var(--accent);
+    text-decoration: underline;
+    cursor: pointer;
+  }
+  .link-broken {
+    color: var(--danger);
+    cursor: help;
+  }
+  .link-broken::after {
+    content: ' (request not found)';
+    font-size: 0.85em;
+  }
+  .image-note {
+    border: 1px dashed var(--line);
+    border-radius: 3px;
+    padding: 0 0.4em;
+    color: var(--muted);
+  }
+  code {
+    border-radius: 3px;
+    background: var(--panel);
+    padding: 0.1em 0.3em;
+    font-family: ui-monospace, monospace;
+    font-size: 0.9em;
+  }
+  pre {
+    overflow-x: auto;
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    background: var(--panel);
+    padding: 0.7em 1em;
+  }
+  pre code {
+    background: none;
+    padding: 0;
+  }
+  blockquote {
+    border-left: 3px solid var(--line);
+    padding-left: 1em;
+    color: var(--muted);
+  }
+  hr {
+    border-color: var(--line);
+  }
+  th,
+  td {
+    border: 1px solid var(--line);
+    padding: 0.3em 0.7em;
+    text-align: left;
+  }
+  .align-right {
+    text-align: right;
+  }
+  .align-center {
+    text-align: center;
+  }
+}

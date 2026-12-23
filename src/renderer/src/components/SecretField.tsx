@@ -2,7 +2,7 @@ import { Eye, EyeOff } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { emptySecret, isOnlyReferences, type SecretText } from '../../../shared/auth.ts';
 import { attempt } from '../lib/actions.ts';
-import { useIsSharedItem } from '../lib/sharing.ts';
+import { useItemAccess } from '../lib/sharing.ts';
 import { api, unwrap } from '../lib/api.ts';
 import { Autocomplete } from './Autocomplete.tsx';
 import { IconButton, inputStyle } from './ui.tsx';
@@ -90,7 +90,9 @@ export function SecretField({
 
   // In someone else's item, the value is kept for the owner's field, not as a change to it.
   const isOwners =
-    useIsSharedItem() && secretId !== null && (saved === undefined || saved.secretId === secretId);
+    useItemAccess() !== 'own' &&
+    secretId !== null &&
+    (saved === undefined || saved.secretId === secretId);
   const [isMissing, setMissing] = useState(false);
   useEffect(() => {
     if (secretId === null) return;

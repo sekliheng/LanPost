@@ -79,12 +79,13 @@ export class LocalValues {
     return this.#read(recordId, field)?.kind;
   }
 
-  /** Gives a copied record the same values as the original. */
+  /** Gives a copied record the same values as the original. Keeps values it already has. */
   copy(fromId: string, toId: string): void {
     this.#db
       .prepare(
         `INSERT INTO local_values (record_id, field, kind, plain, encrypted, updated_at)
-         SELECT ?, field, kind, plain, encrypted, ? FROM local_values WHERE record_id = ?`,
+         SELECT ?, field, kind, plain, encrypted, ? FROM local_values WHERE record_id = ?
+         ON CONFLICT DO NOTHING`,
       )
       .run(toId, Date.now(), fromId);
   }
@@ -99,6 +100,7 @@ export class LocalValues {
       ['examples', 'request'],
       ['history', 'request'],
       ['tabs', 'draft'],
+      ['tabs', 'draft_base'],
     ];
     for (const [table, column] of places) {
       const rows = this.#db

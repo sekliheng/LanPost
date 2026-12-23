@@ -3,25 +3,10 @@ import { useEffect, useState } from 'react';
 import type { HistoryEntry } from '../../../shared/history.ts';
 import { attempt, openHistoryEntry } from '../lib/actions.ts';
 import { api, messageOf, unwrap } from '../lib/api.ts';
+import { dayName, timeFormat } from '../lib/dates.ts';
 import { activeWorkspace, useReady } from '../stores/data.ts';
 import { openDialog } from '../stores/ui.ts';
 import { Button, IconButton, inputStyle, methodColor, statusColor } from './ui.tsx';
-
-const dayFormat = new Intl.DateTimeFormat(undefined, {
-  weekday: 'long',
-  day: 'numeric',
-  month: 'long',
-  year: 'numeric',
-});
-const timeFormat = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' });
-
-function dayName(time: number): string {
-  const startOfDay = (date: Date) => new Date(date).setHours(0, 0, 0, 0);
-  const days = Math.round((startOfDay(new Date()) - startOfDay(new Date(time))) / 86_400_000);
-  if (days === 0) return 'Today';
-  if (days === 1) return 'Yesterday';
-  return dayFormat.format(time);
-}
 
 export function HistorySidebar() {
   const workspaceId = useReady((s) => activeWorkspace(s).id);

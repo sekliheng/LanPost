@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import type { AppInfo } from '../../../shared/ipc.ts';
 import type {
+  DocumentRecord,
   Environment,
   Example,
   Folder,
@@ -21,6 +22,7 @@ export interface Records {
   folders: ReadonlyMap<string, Folder>;
   requests: ReadonlyMap<string, RequestRecord>;
   examples: ReadonlyMap<string, Example>;
+  documents: ReadonlyMap<string, DocumentRecord>;
   environments: ReadonlyMap<string, Environment>;
   variables: ReadonlyMap<string, Variable>;
 }
@@ -74,6 +76,7 @@ const mapOf = {
   folder: 'folders',
   request: 'requests',
   example: 'examples',
+  document: 'documents',
   environment: 'environments',
   variable: 'variables',
 } as const;
@@ -137,6 +140,7 @@ export async function loadData(): Promise<void> {
       folders: byId(library.folders),
       requests: byId(library.requests),
       examples: byId(library.examples),
+      documents: byId(library.documents),
       environments: byId(library.environments),
       variables: byId(library.variables),
     };

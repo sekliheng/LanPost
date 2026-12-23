@@ -8,8 +8,9 @@ export interface TreeItem {
   name: string;
   /** Method of a request, or status of an example. */
   badge: string;
-  projectId: string;
-  /** The person whose project this is in, or null if it is ours. */
+  /** The project it is in, or the document itself if we have it without its project. */
+  rootId: string;
+  /** The person who shares it with us, or null if it is ours. */
   hostPeerId: string | null;
   /** Null for items that cannot be opened. */
   children: TreeItem[] | null;
@@ -30,7 +31,7 @@ export const SHARED_GROUP = 'shared-with-me';
 
 /** Builds the sidebar tree of one workspace. */
 export function buildTree(
-  records: Pick<Records, 'projects' | 'folders' | 'requests' | 'examples'>,
+  records: Pick<Records, 'projects' | 'folders' | 'requests' | 'examples' | 'documents'>,
   workspaceId: string,
 ): TreeItem[] {
   const inside = groupBy(
@@ -39,7 +40,13 @@ export function buildTree(
   );
   const examples = groupBy(records.examples.values(), (example) => example.requestId);
 
-  const childrenOf = (id: string, place: Pick<TreeItem, 'projectId' | 'hostPeerId'>): TreeItem[] =>
+  const documents = groupBy(records.documents.values(), (d) => d.projectId ?? '');
+  const documentItem = (
+    { id, name }: { id: string; name: string },
+    place: Pick<TreeItem, 'rootId' | 'hostPeerId'>,
+  ): TreeItem => ({ id, type: 'document', name, badge: '', ...place, children: null });
+
+  const childrenOf = (id: string, place: Pick<TreeItem, 'rootId' | 'hostPeerId'>): TreeItem[] =>
     inOrder(inside.get(id) ?? []).map((item): TreeItem => {
       const { name } = item;
       if ('parentId' in item) {
@@ -61,27 +68,42 @@ export function buildTree(
   const shown = inOrder(
     [...records.projects.values()].filter((p) => p.workspaceId === workspaceId),
   ).map(({ id, name, hostPeerId }): TreeItem => {
-    const place = { projectId: id, hostPeerId };
-    return { id, type: 'project', name, badge: '', ...place, children: childrenOf(id, place) };
+    const place = { rootId: id, hostPeerId };
+    const pages = inOrder(documents.get(id) ?? []).map((d) => documentItem(d, place));
+    const children = [...pages, ...childrenOf(id, place)];
+    return { id, type: 'project', name, badge: '', ...place, children };
   });
   const own = shown.filter((project) => project.hostPeerId === null);
-  const shared = shown.filter((project) => project.hostPeerId !== null);
+  const alone = inOrder(documents.get('') ?? []).filter((d) => d.workspaceId === workspaceId);
+  const shared = [
+    ...shown.filter((project) => project.hostPeerId !== null),
+    ...alone.map((d) => documentItem(d, { rootId: d.id, hostPeerId: d.hostPeerId })),
+  ];
   if (shared.length === 0) return own;
   const group: TreeItem = {
     ...{ id: SHARED_GROUP, type: 'group', name: 'Shared with me', badge: '' },
-    ...{ projectId: '', hostPeerId: null, children: shared },
+    ...{ rootId: '', hostPeerId: null, children: shared },
   };
   return [...own, group];
 }
 
+/** Documents come first and have an order of their own. */
+export const isSameKind = (a: TreeItem, b: TreeItem) =>
+  (a.type === 'document') === (b.type === 'document') && b.type !== 'group';
+
 /** Where an item may be dropped. Main checks this again. */
-export function canDrop(item: TreeItem, parent: TreeItem | null): boolean {
-  if (item.type === 'group' || item.hostPeerId !== null || (parent?.hostPeerId ?? null) !== null) {
-    return false;
-  }
-  if (item.type === 'project') return parent === null;
-  if (item.type === 'example') {
-    return parent?.children?.some((child) => child.id === item.id) ?? false;
-  }
-  return parent?.type === 'project' || parent?.type === 'folder';
+export function canDrop(
+  item: TreeItem,
+  parent: TreeItem | null,
+  isEditable: (item: TreeItem) => boolean,
+): boolean {
+  if (item.type === 'group' || !isEditable(item) || (parent && !isEditable(parent))) return false;
+  if (item.type === 'project') return parent === null && item.hostPeerId === null;
+  if (!parent) return false;
+  // Something shared stays with its owner. A copy can go anywhere.
+  const isForeign = item.hostPeerId !== null || parent.hostPeerId !== null;
+  if (isForeign && item.rootId !== parent.rootId) return false;
+  if (item.type === 'example') return parent.children?.some(({ id }) => id === item.id) ?? false;
+  if (item.type === 'document') return parent.type === 'project';
+  return parent.type === 'project' || parent.type === 'folder';
 }

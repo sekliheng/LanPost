@@ -7,6 +7,7 @@ import { PROTOCOL } from '../../src/main/lan/protocol.ts';
 import { LanService } from '../../src/main/lan/service.ts';
 import { createServices } from '../../src/main/services/index.ts';
 import type { Identity } from '../../src/main/services/peers.ts';
+import type { Role } from '../../src/shared/lan.ts';
 import type { AppEvent } from '../../src/shared/ipc.ts';
 import { fakeEncryptor, temporaryDatabase } from './helpers.ts';
 
@@ -22,7 +23,8 @@ export const until = <T>(check: () => T, timeout = 5_000) =>
 
 const noDiscovery: StartDiscovery = () => ({ stop: () => Promise.resolve() });
 
-let nextPort = 21_000 + (process.pid % 2_000) * 10;
+// Test files run at the same time. Each needs ports of its own, or users would meet strangers.
+let nextPort = 21_000 + Number(process.env.VITEST_WORKER_ID ?? 0) * 1_000;
 
 /** One person's app without its window. */
 export async function startUser(name: string, { finds = false } = {}) {
@@ -34,7 +36,7 @@ export async function startUser(name: string, { finds = false } = {}) {
     new LanService(services, {
       bindAddress: '127.0.0.1',
       addresses: () => ['127.0.0.1'],
-      startDiscovery: finds ? startBonjour(['127.0.0.1']) : noDiscovery,
+      startDiscovery: finds ? startBonjour(() => ['127.0.0.1']) : noDiscovery,
     });
   let lan = open();
   lan.setName(name);
@@ -71,9 +73,17 @@ export const createProject = ({ services, workspaceId, me }: User, name = 'Shop'
   services.library.createProject(workspaceId, name, me);
 
 /** Joins with an invite code and waits until the project has arrived. */
-export async function join(owner: User, guest: User, projectId: string): Promise<void> {
-  guest.lan.joinWithCode(owner.lan.invite(projectId).code, guest.workspaceId);
-  await until(() => guest.services.library.getAll().projects.some((p) => p.id === projectId));
+export async function join(
+  owner: User,
+  guest: User,
+  rootId: string,
+  role: Role = 'viewer',
+): Promise<void> {
+  guest.lan.joinWithCode(owner.lan.invite(rootId, role).code, guest.workspaceId);
+  await until(() => {
+    const { projects, documents } = guest.services.library.getAll();
+    return [...projects, ...documents].some((root) => root.id === rootId);
+  });
 }
 
 /** Talks to a host without any of the app's own checks. */

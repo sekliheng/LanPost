@@ -86,13 +86,15 @@ export function splitVariables(text: string): TextPart[] {
 
 /** The project whose variables a tab uses. */
 export function projectOfTab({ kind, recordId, projectId }: Tab): string | null {
-  const { requests, examples, folders, environments, projects } = getReady();
+  const { requests, examples, folders, documents, environments, projects } = getReady();
   const id = recordId ?? '';
   const found = {
     request: () => requests.get(id)?.projectId ?? projectId,
     example: () => requests.get(examples.get(id)?.requestId ?? '')?.projectId,
     project: () => id,
     folder: () => folders.get(id)?.projectId,
+    document: () => documents.get(id)?.projectId,
+    activity: () => id,
     environment: () => environments.get(id)?.projectId,
     globals: () => null,
     cookies: () => null,

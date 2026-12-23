@@ -2,6 +2,7 @@ import {
   ChevronDown,
   ChevronRight,
   ChevronsUpDown,
+  FileText,
   Folder,
   FolderOpen,
   Library,
@@ -22,7 +23,10 @@ import {
   deleteItem,
   deleteWorkspace,
   duplicateItem,
-  leaveProject,
+  copyDocument,
+  createDocument,
+  leaveRoot,
+  openActivity,
   moveItem,
   openPage,
   openRecord,
@@ -31,10 +35,10 @@ import {
   renameWorkspace,
   switchWorkspace,
 } from '../lib/actions.ts';
-import { hostInfo } from '../lib/sharing.ts';
-import { buildTree, canDrop, SHARED_GROUP, type TreeItem } from '../lib/tree.ts';
+import { canEdit, hostInfo } from '../lib/sharing.ts';
+import { buildTree, canDrop, isSameKind, SHARED_GROUP, type TreeItem } from '../lib/tree.ts';
 import { useSize } from '../lib/useSize.ts';
-import { activeWorkspace, inOrder, useReady } from '../stores/data.ts';
+import { activeWorkspace, getReady, inOrder, useReady } from '../stores/data.ts';
 import { useTabs } from '../stores/tabs.ts';
 import { useUi } from '../stores/ui.ts';
 import { Viewers } from './People.tsx';
@@ -52,8 +56,13 @@ import {
 const refOf = ({ type, id }: TreeItem): RecordRef | undefined =>
   type === 'group' ? undefined : { type, id };
 
-/** What may be changed here: nothing in a project of someone else. */
-const ownRef = (item: TreeItem) => (item.hostPeerId === null ? refOf(item) : undefined);
+/** What may be changed: our own items, and what others let us edit while they are online. */
+const isEditable = (item: TreeItem) => item.type !== 'group' && canEdit(item.rootId, getReady());
+const editableRef = (item: TreeItem) => (isEditable(item) ? refOf(item) : undefined);
+
+/** Something shared can be renamed by editors, but only its owner can delete or move it. */
+const isSharedRoot = (item: TreeItem) => item.hostPeerId !== null && item.id === item.rootId;
+const removableRef = (item: TreeItem) => (isSharedRoot(item) ? undefined : editableRef(item));
 
 /** macOS has no key for this, so the event is made here. */
 function openMenuAt(element: Element): void {
@@ -65,8 +74,8 @@ function openMenuAt(element: Element): void {
 
 /** Moves an item one place up or down among its neighbours. */
 function shiftItem(node: NodeApi<TreeItem>, step: -1 | 1): void {
-  const item = ownRef(node.data);
-  const siblings = (node.parent?.children ?? []).filter(({ data }) => data.type !== 'group');
+  const item = removableRef(node.data);
+  const siblings = (node.parent?.children ?? []).filter(({ data }) => isSameKind(node.data, data));
   const index = siblings.findIndex((sibling) => sibling.id === node.id);
   if (!item || !siblings[index + step]) return;
   const parent = node.parent && !node.parent.isRoot ? (refOf(node.parent.data) ?? null) : null;
@@ -74,52 +83,72 @@ function shiftItem(node: NodeApi<TreeItem>, step: -1 | 1): void {
   moveItem(item, parent, before?.id ?? null);
 }
 
+/** Groups of entries, with lines between those that are not empty. */
+const joinGroups = (groups: MenuEntry[][]): MenuEntry[] =>
+  groups
+    .filter((group) => group.length > 0)
+    .flatMap((group, i) => (i > 0 ? ['line', ...group] : group));
+
 function entriesFor(item: TreeItem, sharedIds: ReadonlySet<string>): MenuEntry[] {
   const ref = refOf(item);
   if (!ref) return [];
-  if (item.hostPeerId !== null) {
-    if (item.type === 'folder') return [{ label: 'Auth', run: () => openPage('folder', item.id) }];
-    if (item.type !== 'project') return [{ label: 'Open', run: () => openRecord(ref) }];
-    return [
-      { label: 'Auth and variables', run: () => openPage('project', item.id) },
-      'line',
-      { label: 'Leave project…', danger: true, run: () => leaveProject(item.id) },
-    ];
-  }
-  const isParent = item.type === 'project' || item.type === 'folder';
-  return [
-    ...(isParent
-      ? ([
-          { label: 'New request', run: () => createRequest(ref) },
-          { label: 'New folder…', run: () => createFolder(ref) },
-          'line',
-          {
-            label: item.type === 'project' ? 'Auth and variables' : 'Auth',
-            run: () => openPage(item.type === 'project' ? 'project' : 'folder', item.id),
-          },
-        ] satisfies MenuEntry[])
-      : ([{ label: 'Open', run: () => openRecord(ref) }, 'line'] satisfies MenuEntry[])),
-    { label: 'Rename…', run: () => renameItem(ref, item.name) },
-    { label: 'Duplicate', run: () => duplicateItem(ref) },
-    ...(item.type === 'project'
-      ? ([
-          'line',
-          {
-            label: sharedIds.has(item.id) ? 'Sharing…' : 'Share on local network…',
-            run: () => openShare(item.id),
-          },
-        ] satisfies MenuEntry[])
-      : []),
-    'line',
-    { label: 'Delete', danger: true, run: () => deleteItem(ref, item.name) },
+  const { id, name, type } = item;
+  const isOwn = item.hostPeerId === null;
+  const isRoot = isSharedRoot(item);
+  const canChange = isEditable(item);
+  const isParent = type === 'project' || type === 'folder';
+  const making: MenuEntry[] = [
+    { label: 'New request', run: () => createRequest(ref) },
+    { label: 'New folder…', run: () => createFolder(ref) },
+    ...(type === 'project' ? [{ label: 'New document…', run: () => createDocument(id) }] : []),
   ];
+  const opening: MenuEntry = isParent
+    ? {
+        label: type === 'project' ? 'Auth and variables' : 'Auth',
+        run: () => openPage(type === 'project' ? 'project' : 'folder', id),
+      }
+    : { label: 'Open', run: () => openRecord(ref) };
+  const canShare = isOwn && (type === 'project' || type === 'document');
+  return joinGroups([
+    isParent && canChange ? making : [],
+    [opening],
+    [
+      ...(canChange ? [{ label: 'Rename…', run: () => renameItem(ref, name) }] : []),
+      ...(canChange && !isRoot ? [{ label: 'Duplicate', run: () => duplicateItem(ref) }] : []),
+      ...(isRoot && type === 'project'
+        ? [{ label: 'Duplicate to my projects', run: () => duplicateItem(ref) }]
+        : []),
+      ...(!isOwn && type === 'document'
+        ? [{ label: 'Duplicate to my projects…', run: () => copyDocument(id) }]
+        : []),
+    ],
+    [
+      ...(canShare
+        ? [
+            {
+              label: sharedIds.has(id) ? 'Sharing…' : 'Share on local network…',
+              run: () => openShare(id),
+            },
+          ]
+        : []),
+      ...(type === 'project' || isRoot || (type === 'document' && sharedIds.has(id))
+        ? [{ label: 'Activity', run: () => openActivity(id) }]
+        : []),
+    ],
+    [
+      ...(isRoot ? [{ label: `Leave ${type}…`, danger: true, run: () => leaveRoot(id) }] : []),
+      ...(canChange && !isRoot
+        ? [{ label: 'Delete', danger: true, run: () => deleteItem(ref, name) }]
+        : []),
+    ],
+  ]);
 }
 
 /** Which folders are open, kept while the sidebar shows something else. */
 const openFolders: Record<string, boolean> = { [SHARED_GROUP]: true };
 
 export function ProjectSidebar() {
-  const { projects, folders, requests, examples } = useReady((s) => s);
+  const { projects, folders, requests, examples, documents } = useReady((s) => s);
   const workspaceId = useReady((s) => activeWorkspace(s).id);
   const activeRecordId = useTabs((s) => s.tabs.find((t) => t.id === s.activeTabId)?.recordId);
   const [search, setSearch] = useState('');
@@ -127,8 +156,8 @@ export function ProjectSidebar() {
   const tree = useRef<TreeApi<TreeItem>>(null);
   const [menuItem, setMenuItem] = useState<TreeItem>();
   const items = useMemo(
-    () => buildTree({ projects, folders, requests, examples }, workspaceId),
-    [projects, folders, requests, examples, workspaceId],
+    () => buildTree({ projects, folders, requests, examples, documents }, workspaceId),
+    [projects, folders, requests, examples, documents, workspaceId],
   );
 
   const sharedIds = useSharedIds();
@@ -136,17 +165,17 @@ export function ProjectSidebar() {
   useEffect(() => {
     if (!revealed) return;
     const folder = folders.get(revealed);
-    const item = folder ?? requests.get(revealed);
+    const item = folder ?? requests.get(revealed) ?? documents.get(revealed);
     if (!item) return;
     let parent = folder ? folder.parentId : requests.get(revealed)?.folderId;
     tree.current?.open(SHARED_GROUP);
-    tree.current?.open(item.projectId);
+    if (item.projectId) tree.current?.open(item.projectId);
     while (parent) {
       tree.current?.open(parent);
       parent = folders.get(parent)?.parentId;
     }
     useUi.setState({ revealed: undefined });
-  }, [revealed, folders, requests]);
+  }, [revealed, folders, requests, documents]);
 
   return (
     <nav aria-label="Projects" className="flex h-full flex-col bg-panel">
@@ -182,9 +211,9 @@ export function ProjectSidebar() {
               const row = (event.target as Element).querySelector(':scope > [data-item-id]');
               const node = row && tree.current?.get(row.getAttribute('data-item-id'));
               if (!node) return;
-              const own = ownRef(node.data);
+              const editable = editableRef(node.data);
               if (event.key === 'F2') {
-                if (own) renameItem(own, node.data.name);
+                if (editable) renameItem(editable, node.data.name);
               } else if (event.key === 'F10' && event.shiftKey) openMenuAt(event.target as Element);
               else if (event.altKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
                 shiftItem(node, event.key === 'ArrowUp' ? -1 : 1);
@@ -219,22 +248,24 @@ export function ProjectSidebar() {
               {...(activeRecordId ? { selection: activeRecordId } : {})}
               searchTerm={search.trim()}
               searchMatch={(node, term) => matches(node.data, term, requests.get(node.id)?.url)}
-              disableDrag={(item) => search.trim() !== '' || !ownRef(item)}
+              disableDrag={(item) => search.trim() !== '' || !removableRef(item)}
               disableDrop={({ parentNode, dragNodes }) => {
                 const parent = parentNode.isRoot ? null : parentNode.data;
-                return dragNodes.some((node) => !canDrop(node.data, parent));
+                return dragNodes.some((node) => !canDrop(node.data, parent, isEditable));
               }}
               onMove={({ dragNodes, parentNode, index }) => {
                 const [dragged] = dragNodes;
-                const item = dragged && ownRef(dragged.data);
+                const item = dragged && removableRef(dragged.data);
                 if (!item) return;
                 const siblings = parentNode ? parentNode.data.children : items;
                 // The index counts the dragged item itself if it is already in this list.
-                const next = siblings?.slice(index).find((child) => child.id !== dragged.id);
+                const next = siblings
+                  ?.slice(index)
+                  .find((child) => child.id !== dragged.id && isSameKind(dragged.data, child));
                 moveItem(
                   item,
                   parentNode ? (refOf(parentNode.data) ?? null) : null,
-                  next && next.type !== 'group' ? next.id : null,
+                  next?.id ?? null,
                 );
               }}
               onActivate={(node) => {
@@ -243,7 +274,7 @@ export function ProjectSidebar() {
               }}
               onDelete={({ nodes }) => {
                 for (const { data } of nodes) {
-                  const item = ownRef(data);
+                  const item = removableRef(data);
                   if (item) deleteItem(item, data.name);
                 }
               }}
@@ -262,10 +293,10 @@ const matches = (item: TreeItem, term: string, url = '') =>
   `${item.name} ${item.badge} ${url}`.toLowerCase().includes(term.toLowerCase());
 
 function Row({ node, style, dragHandle }: NodeRendererProps<TreeItem>) {
-  const { type, name, badge, children, projectId, hostPeerId } = node.data;
+  const { type, name, badge, children, rootId, hostPeerId } = node.data;
   const sharedIds = useSharedIds();
   const lan = useReady((s) => s.lan);
-  const host = type === 'project' && hostPeerId ? hostInfo(lan, hostPeerId) : undefined;
+  const host = rootId === node.id && hostPeerId ? hostInfo(lan, hostPeerId) : undefined;
   const isOpenInTab = useTabs(
     (s) => s.tabs.find((t) => t.id === s.activeTabId)?.recordId === node.id,
   );
@@ -294,6 +325,7 @@ function Row({ node, style, dragHandle }: NodeRendererProps<TreeItem>) {
       {type === 'group' && <Users size={14} className="shrink-0 text-muted" />}
       {type === 'project' && <Library size={14} className="shrink-0 text-accent" />}
       {type === 'folder' && <FolderIcon size={14} className="shrink-0 text-muted" />}
+      {type === 'document' && <FileText size={14} className="shrink-0 text-muted" />}
       {type === 'request' && (
         <span
           className={`w-9 shrink-0 overflow-hidden text-[10px] font-bold ${methodColor(badge)}`}
@@ -309,7 +341,7 @@ function Row({ node, style, dragHandle }: NodeRendererProps<TreeItem>) {
       <span className={`min-w-0 flex-1 truncate ${type === 'project' ? 'font-medium' : ''}`}>
         {name}
       </span>
-      <Viewers projectId={projectId} itemId={node.id} />
+      <Viewers itemId={node.id} />
       {host && (
         <span
           title={host.isOnline ? `Shared by ${host.name}` : `${host.name} is offline`}
@@ -320,7 +352,7 @@ function Row({ node, style, dragHandle }: NodeRendererProps<TreeItem>) {
           {!host.isOnline && <span className="sr-only">, offline</span>}
         </span>
       )}
-      {type === 'project' && sharedIds.has(node.id) && (
+      {sharedIds.has(node.id) && (
         <span title="Shared on the local network" className="shrink-0 text-muted">
           <Users size={12} aria-hidden />
           <span className="sr-only">, shared</span>
@@ -351,7 +383,7 @@ function Row({ node, style, dragHandle }: NodeRendererProps<TreeItem>) {
 
 function useSharedIds(): ReadonlySet<string> {
   const shares = useReady((s) => s.lan.shares);
-  return useMemo(() => new Set(shares.map(({ projectId }) => projectId)), [shares]);
+  return useMemo(() => new Set(shares.map(({ rootId }) => rootId)), [shares]);
 }
 
 function WorkspaceSwitcher() {

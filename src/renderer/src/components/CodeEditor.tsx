@@ -11,7 +11,11 @@ const hasLongLine = (text: string) =>
 const MOST_MARKS = 1000;
 const escapeMarkdown = (text: string) => text.replace(/[\\`*_{}[\]()#+\-.!|<>~&:]/g, '\\$&');
 
-export type EditorHandle = { find: () => void };
+export type EditorHandle = {
+  find: () => void;
+  /** Puts text where the cursor is. */
+  insert: (text: string) => void;
+};
 
 export function CodeEditor({
   value,
@@ -79,13 +83,20 @@ export function CodeEditor({
           created.focus();
           void created.getAction('actions.find')?.run();
         },
+        insert: (text) => {
+          const range = created.getSelection();
+          if (range) created.executeEdits('insert', [{ range, text, forceMoveMarkers: true }]);
+          created.focus();
+        },
       };
     }
     const subscription = created.onDidChangeModelContent(() => report(created.getValue()));
     return () => {
       subscription.dispose();
-      created.getModel()?.dispose();
+      // The editor first: parts of it still use the model until they are gone.
+      const model = created.getModel();
       created.dispose();
+      model?.dispose();
       editor.current = null;
       if (handleRef) handleRef.current = null;
     };

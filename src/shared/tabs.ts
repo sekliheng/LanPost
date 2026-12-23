@@ -8,6 +8,9 @@ export const tabSchema = z.object({
     'example',
     'project',
     'folder',
+    'document',
+    /** Who changed what. The record is the project or document. */
+    'activity',
     'environment',
     'globals',
     'cookies',
@@ -20,7 +23,12 @@ export const tabSchema = z.object({
   projectId: z.uuid().nullable(),
   /** Unsaved edits, or null when there are none. */
   draft: requestContentSchema.nullable(),
-  /** The revision the draft started from. */
+  /** The request the draft started from, to merge it with what others change. */
+  draftBase: requestContentSchema.nullable(),
+  /** The same two for the text of a document. */
+  text: z.string().nullable(),
+  textBase: z.string().nullable(),
+  /** The revision the unsaved edits are based on. */
   draftBaseRevision: z.number().int().nullable(),
 });
 export type Tab = z.infer<typeof tabSchema>;

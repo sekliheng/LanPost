@@ -1,6 +1,7 @@
 import { migration001 } from './migrations/001-initial.ts';
 import { migration002 } from './migrations/002-auth-in-requests.ts';
 import { migration003 } from './migrations/003-lan-sharing.ts';
+import { migration004 } from './migrations/004-lan-editing.ts';
 
 export interface Migration {
   version: number;
@@ -9,4 +10,9 @@ export interface Migration {
 }
 
 /** Append only. Never edit a migration that has been released. */
-export const migrations: readonly Migration[] = [migration001, migration002, migration003];
+export const migrations: readonly Migration[] = [
+  migration001,
+  migration002,
+  migration003,
+  migration004,
+];

@@ -79,3 +79,18 @@ Newest last. Each entry says what was chosen and why.
 61. **Values that look secret are held back in shared projects** until the user decides. The check knows common names and token formats, so it can miss a secret. Scripts are checked from phase 7, when they exist.
 62. **In development, discovery also runs on 127.0.0.1**, so two profiles on one computer find each other. Installed copies use the normal network only.
 63. **Unsigned macOS builds:** macOS ties local-network and keychain permission to the app's signature, so it may ask again after an update. This has to be checked by hand, because tests never use the real keychain.
+
+## Phase 5
+
+64. **Every change inside a project is one of a fixed set of edits** (`src/shared/edits.ts`). The local window and people on the network use the same ones, and the owner's computer checks the role again for each edit.
+65. **An edit names the revision it started from.** The change log shows which fields others changed since. Different fields merge; the same field is refused and the user compares both versions. URL, params and path variables count as one field. Nobody is in conflict with their own earlier edit.
+66. **Unsaved edits take in what others save**, part by part, while the tab is open or when it is opened again. Conflicts are worked out from the saved edits and their base, so they survive a restart.
+67. **A document's text is one field.** Two people who change the same document get a comparison, not a merge line by line.
+68. **Conflicts in variables, names and auth have to be answered**, because these fields save as you type and have no draft to go back to. In requests and documents the answer can wait.
+69. **A document can be shared without its project.** If its project is shared with the same person too, the project's role counts. Links to requests do not work for someone who only has the document.
+70. **Editors can change where a request goes.** If the owner then sends it, the owner's secrets go to that address. The share dialog says so. Editors never receive the secrets themselves.
+71. **Only the owner can delete, move or share what they share.** Editors can rename it and change everything inside.
+72. **While the owner is offline, their project is read-only.** Edits already typed stay in their tab and can be saved later or as a copy. Edits are never queued, so nobody believes something is saved when it is not.
+73. **The activity list is read from the change log**, and shows people only what happened since the item was shared with them. It names fields, never values.
+74. **Network changes are noticed by comparing addresses every 3 seconds** and on wake. Discovery then restarts on every adapter, and connections that no longer answer are replaced.
+75. **Markdown is made safe twice:** `markdown-it` runs without HTML, and DOMPurify only lets plain formatting through. Images are never loaded. Web links show their full address and ask before the browser opens.

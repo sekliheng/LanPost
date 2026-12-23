@@ -97,12 +97,13 @@ export class VariableService {
     id: string,
     changes: Partial<Pick<Variable, 'key' | 'value' | 'enabled'>>,
     actor: Actor,
+    base?: number,
   ): Variable {
     const { isSecret } = this.#records.get(variableType, id);
     if (isSecret && changes.value) {
       throw new AppError('not_allowed', 'A secret has no shared value.');
     }
-    return this.#records.update(variableType, id, changes, actor);
+    return this.#records.update(variableType, id, changes, actor, base);
   }
 
   /** Turning it on moves the value into encrypted storage, and out of the record. */
@@ -131,6 +132,11 @@ export class VariableService {
     else if (isSecret) await this.#local.setSecret(id, LOCAL_FIELD, value);
     else this.#local.setPlain(id, LOCAL_FIELD, value);
     this.#changed(id);
+  }
+
+  /** The value this computer uses, or empty for a secret. */
+  shownValue(id: string): string {
+    return this.#local.getPlain(id, LOCAL_FIELD) ?? this.#records.get(variableType, id).value;
   }
 
   async reveal(id: string): Promise<string | null> {

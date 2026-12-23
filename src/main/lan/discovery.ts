@@ -44,19 +44,25 @@ function readService({ txt, port, referer, addresses }: Service): NearbyDevice |
 }
 
 /**
- * Announces this device and lists others. `interfaces` is empty for the normal network.
+ * Announces this device and lists others on every network adapter, given by its address.
  * Adding 127.0.0.1 lets two profiles on one computer find each other.
  */
 export const startBonjour =
-  (interfaces: readonly (string | undefined)[]): StartDiscovery =>
+  (interfaces: () => readonly string[]): StartDiscovery =>
   ({ deviceId, name, port, onChange, onError }) => {
     const found = new Map<string, NearbyDevice>();
     const report = () =>
-      onChange([...new Map([...found.values()].map((d) => [d.deviceId, d])).values()]);
-    const running = interfaces.map((address) => {
+      onChange(
+        [...Map.groupBy(found.values(), (device) => device.deviceId).values()].flatMap((same) => {
+          // Seen through several adapters, with an address on each.
+          const addresses = [...new Set(same.flatMap((device) => device.addresses))];
+          return same[0] ? [{ ...same[0], addresses }] : [];
+        }),
+      );
+    const running = [...new Set(interfaces())].map((address) => {
       // The types leave out options that are passed on to multicast-dns.
       // Without `bind` it would listen on that address only, where no announcement arrives.
-      const options: object = address === undefined ? {} : { interface: address, bind: '0.0.0.0' };
+      const options: object = { interface: address, bind: '0.0.0.0' };
       const bonjour = new Bonjour(options, onError);
       bonjour.publish({
         // Unique, so two people with the same name do not clash.
@@ -66,7 +72,7 @@ export const startBonjour =
         txt: { id: deviceId, name, protocol: String(PROTOCOL) },
       });
       const browser = bonjour.find({ type: SERVICE_TYPE });
-      const key = (service: Service) => `${address ?? ''}/${service.fqdn}`;
+      const key = (service: Service) => `${address}/${service.fqdn}`;
       const add = (service: Service) => {
         const device = readService(service);
         if (!device || device.deviceId === deviceId) return;

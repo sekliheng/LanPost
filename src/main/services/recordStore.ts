@@ -8,6 +8,7 @@ import type {
 } from '../../shared/records.ts';
 import type { Db } from '../db/database.ts';
 import { AppError } from './errors.ts';
+import { fieldLabel, overlapping } from '../../shared/merge.ts';
 import type { EventBus } from './events.ts';
 
 /** Who is making a change. */
@@ -120,11 +121,16 @@ export class RecordStore {
     });
   }
 
+  /**
+   * With `base`, the revision this change started from, it fails if someone has changed the same
+   * fields since. Changes to other fields are kept.
+   */
   update<T extends RecordMeta>(
     type: RecordType<T>,
     id: string,
     changes: Partial<Fields<T>>,
     actor: Actor,
+    base?: number,
   ): T {
     return this.transaction(() => {
       const before = this.get(type, id);
@@ -133,8 +139,42 @@ export class RecordStore {
         (field) => JSON.stringify(before[field]) !== JSON.stringify(after[field]),
       );
       if (changed.length === 0) return before;
+      if (base !== undefined && base !== before.revision) {
+        const both = overlapping(
+          changed.map(String),
+          this.#changedSince(type, before, base, actor),
+        );
+        if (both.length > 0) {
+          const fields = [...new Set(both.map(fieldLabel))].join(', ');
+          throw new AppError(
+            'conflict',
+            `Someone else changed this ${type.label} at the same time: ${fields}. Nothing was replaced.`,
+          );
+        }
+      }
       return this.#write(type, after, 'update', changed.map(String), actor);
     });
+  }
+
+  /** Fields that others changed after a revision. All of them if the log does not say. */
+  #changedSince<T extends RecordMeta>(
+    type: RecordType<T>,
+    record: T,
+    base: number,
+    actor: Actor,
+  ): string[] {
+    const rows = this.#db
+      .prepare(
+        `SELECT changed_fields AS fields, changed_by AS by FROM change_log
+         WHERE record_id = ? AND revision > ? AND revision <= ?`,
+      )
+      .all(record.id, base, record.revision) as { fields: string; by: string }[];
+    if (base > record.revision || rows.length !== record.revision - base) {
+      return Object.keys(type.columns);
+    }
+    return rows
+      .filter(({ by }) => by !== actor.deviceId)
+      .flatMap(({ fields }) => JSON.parse(fields) as string[]);
   }
 
   /** Marks a record as deleted, so it can be undone and peers can be told. */
@@ -200,15 +240,14 @@ export class RecordStore {
   /** What others share with us can only be changed by its owner. */
   #requireOwn<T extends RecordMeta>(type: RecordType<T>, record: T): void {
     const projectId = type.projectId(record);
-    if (projectId === null) return;
-    const host = this.#db
-      .prepare('SELECT host_peer_id FROM projects WHERE id = ?')
-      .pluck()
-      .get(projectId) as string | null | undefined;
+    const host =
+      projectId === null
+        ? 'hostPeerId' in record && record.hostPeerId
+        : this.#db.prepare('SELECT host_peer_id FROM projects WHERE id = ?').pluck().get(projectId);
     if (host) {
       throw new AppError(
         'not_allowed',
-        'This project is shared with you to view. Only its owner can change it.',
+        'This belongs to someone else. Only its owner’s computer can change it.',
       );
     }
   }

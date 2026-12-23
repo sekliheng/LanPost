@@ -19,11 +19,25 @@ export const fingerprintSchema = z.string().regex(/^[0-9a-f]{64}$/);
 export const roleSchema = z.enum(['viewer', 'editor']);
 export type Role = z.infer<typeof roleSchema>;
 
+/** What can be shared: a whole project, or one document without its project. */
+export const rootTypeSchema = z.enum(['project', 'document']);
+export type RootType = z.infer<typeof rootTypeSchema>;
+
+/** What someone has open, for others who can see the same root. */
+export const viewingSchema = z.object({
+  rootId: z.uuid(),
+  id: z.uuid(),
+  /** They have changes that are not saved yet. */
+  isEditing: z.boolean(),
+});
+export type Viewing = z.infer<typeof viewingSchema>;
+
 export const personSchema = z.object({
   deviceId: z.uuid(),
   name: deviceNameSchema,
   /** What they have open in this project. */
   itemId: z.uuid().nullable(),
+  isEditing: z.boolean(),
 });
 export type Person = z.infer<typeof personSchema>;
 
@@ -87,15 +101,19 @@ export const lanStateSchema = z.object({
         .nullable(),
     }),
   ),
-  /** Our own projects that are shared. */
+  /** Our own projects and documents that are shared. */
   shares: z.array(
     z.object({
-      projectId: z.uuid(),
+      rootId: z.uuid(),
+      /** The one chosen last, to suggest for the next person. */
+      role: roleSchema,
       people: z.array(z.object({ peerId: z.uuid(), role: roleSchema })),
     }),
   ),
   /** Everyone else who is online, by project. */
-  presence: z.array(z.object({ projectId: z.uuid(), people: z.array(personSchema) })),
+  presence: z.array(z.object({ rootId: z.uuid(), people: z.array(personSchema) })),
+  /** What others share with us and may do with it. Only while they are connected. */
+  access: z.array(z.object({ rootId: z.uuid(), role: roleSchema })),
 });
 export type LanState = z.infer<typeof lanStateSchema>;
 export type LanPeer = LanState['peers'][number];

@@ -1,11 +1,11 @@
 import type { ReactNode } from 'react';
 import type { Auth } from '../../../shared/auth.ts';
-import { chooseEnvironment, reportFailure } from '../lib/actions.ts';
-import { api, unwrap } from '../lib/api.ts';
+import { chooseEnvironment, edit, editField, reportFailure } from '../lib/actions.ts';
+import { describeAuth } from '../lib/comparison.ts';
 import { useDraft } from '../lib/useDraft.ts';
-import { SharedItemContext, useHost } from '../lib/sharing.ts';
+import { ItemAccessContext, useAccess, useHost } from '../lib/sharing.ts';
 import { useVariableSet, VariablesContext } from '../lib/variables.ts';
-import { useReady } from '../stores/data.ts';
+import { getReady, useReady } from '../stores/data.ts';
 import { AuthEditor } from './AuthEditor.tsx';
 import { Button } from './ui.tsx';
 import { VariablesTable } from './VariablesTable.tsx';
@@ -46,31 +46,51 @@ const Heading = ({ children }: { children: string }) => (
 /** Says whose item this is, and what can still be filled in. */
 function SharedNote({ projectId }: { projectId: string }) {
   const host = useHost(projectId);
+  const access = useAccess(projectId);
   if (!host) return null;
   return (
     <p className="mb-5 rounded border border-line bg-panel px-3 py-2">
       Shared by {host.name}
-      {!host.isOnline && ', who is offline'}. Only {host.name} can change it. The passwords and
-      values you add for this computer are yours alone.
+      {!host.isOnline && `, who is offline. Nothing here can be changed until ${host.name} is back`}
+      {host.isOnline && access === 'view' && `. Only ${host.name} and editors can change it`}
+      {host.isOnline && access === 'edit' && '. What you change here is changed for everyone'}. The
+      passwords and values you add for this computer are yours alone.
     </p>
   );
 }
 
 function SavedAuth({
   item,
+  name,
+  revision,
   auth,
   place,
 }: {
+  name: string;
+  revision: number;
   item: { type: 'project' | 'folder'; id: string };
   auth: Auth;
   place: { projectId: string; folderId: string | null };
 }) {
-  const isReadOnly = useHost(place.projectId) !== undefined;
-  const draft = useDraft<Auth>(auth, (next) =>
-    reportFailure(unwrap(api.updateAuth({ item, auth: next }))),
+  const access = useAccess(place.projectId);
+  const isReadOnly = access === 'view';
+  const draft = useDraft<Auth>(
+    auth,
+    (next, base) =>
+      reportFailure(
+        editField({
+          ...{ item, base, name, label: 'Auth', mine: describeAuth(next) },
+          theirs: () => {
+            const now = getReady()[`${item.type}s`].get(item.id);
+            return now ? describeAuth(now.auth) : '';
+          },
+          save: (revision) => edit({ kind: 'updateAuth', item, base: revision, auth: next }),
+        }),
+      ),
+    revision,
   );
   return (
-    <SharedItemContext value={isReadOnly}>
+    <ItemAccessContext value={access}>
       <AuthEditor
         auth={draft.value}
         saved={auth}
@@ -79,7 +99,7 @@ function SavedAuth({
         canInherit={item.type === 'folder'}
         isReadOnly={isReadOnly}
       />
-    </SharedItemContext>
+    </ItemAccessContext>
   );
 }
 
@@ -95,6 +115,8 @@ export function ProjectPage({ id }: { id: string }) {
           <Heading>Auth</Heading>
           <SavedAuth
             item={{ type: 'project', id }}
+            name={project.name}
+            revision={project.revision}
             auth={project.auth}
             place={{ projectId: id, folderId: null }}
           />
@@ -117,7 +139,13 @@ export function FolderPage({ id }: { id: string }) {
     <VariablesContext value={variables}>
       <Page title={folder.name} help="Auth for the requests in this folder.">
         <SharedNote projectId={folder.projectId} />
-        <SavedAuth item={{ type: 'folder', id }} auth={folder.auth} place={place} />
+        <SavedAuth
+          item={{ type: 'folder', id }}
+          name={folder.name}
+          revision={folder.revision}
+          auth={folder.auth}
+          place={place}
+        />
       </Page>
     </VariablesContext>
   );

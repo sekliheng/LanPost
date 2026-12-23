@@ -63,7 +63,7 @@ describe('joining', () => {
     expect(b.state.joining?.fingerprint).toBe(a.state.device.fingerprint);
     expect(b.state.joining).toMatchObject({ isAccepted: false });
 
-    a.lan.answer(question?.id ?? '', [project.id]);
+    a.lan.answer(question?.id ?? '', [{ rootId: project.id, role: 'viewer' }]);
     await until(() => b.state.joining?.isAccepted);
     expect(b.state.peers).toEqual([]);
     expect(libraryOf(b).projects).toEqual([]);
@@ -144,7 +144,7 @@ describe('joining', () => {
     const a = await startUser('Ann');
     const raw = await rawPeer(a.port);
     raw.send({ type: 'hello', protocol: 99, somethingNew: true });
-    expect(await raw.next('refused')).toMatchObject({ reason: 'version', protocol: 1 });
+    expect(await raw.next('refused')).toMatchObject({ reason: 'version', protocol: 2 });
   });
 });
 
@@ -237,10 +237,8 @@ describe('live updates', () => {
     await join(a, c, ofA.id);
     await join(b, a, ofB.id);
     const seenBy = (user: User) =>
-      user.state.presence
-        .find((p) => p.projectId === ofA.id)
-        ?.people.map((p) => [p.name, p.itemId]);
-    b.lan.setViewing({ projectId: ofA.id, id: request.id });
+      user.state.presence.find((p) => p.rootId === ofA.id)?.people.map((p) => [p.name, p.itemId]);
+    b.lan.setViewing({ rootId: ofA.id, id: request.id, isEditing: false });
     await until(() => seenBy(c)?.some(([name, item]) => name === 'Bob' && item === request.id));
     expect(seenBy(c)).toContainEqual(['Ann', null]);
     expect(seenBy(a)).toEqual([
@@ -248,7 +246,7 @@ describe('live updates', () => {
       ['Cy', null],
     ]);
     // What someone does elsewhere is not told.
-    b.lan.setViewing({ projectId: ofB.id, id: ofB.id });
+    b.lan.setViewing({ rootId: ofB.id, id: ofB.id, isEditing: false });
     await until(() => seenBy(a)?.[0]?.[1] === null);
     addRequest(a, ofA.id, 'New');
     await until(() => libraryOf(b).requests.length === 2 && libraryOf(c).requests.length === 2);
@@ -265,9 +263,11 @@ describe('what a viewer may do', () => {
     await join(a, b, project.id);
     const { library } = b.services;
     const ref = { type: 'request', id: request.id } as const;
-    expect(() => library.updateRequest(request.id, { url: 'x' }, b.me)).toThrow('Only its owner');
-    expect(() => library.delete(ref, b.me)).toThrow('Only its owner');
-    expect(() => addRequest(b, project.id, 'Mine')).toThrow('Only its owner');
+    expect(() => library.updateRequest(request.id, { url: 'x' }, b.me)).toThrow(
+      'Only its owner’s computer',
+    );
+    expect(() => library.delete(ref, b.me)).toThrow('Only its owner’s computer');
+    expect(() => addRequest(b, project.id, 'Mine')).toThrow('Only its owner’s computer');
     const own = addRequest(b, createProject(b, 'Own').id, 'Mine');
     expect(() =>
       library.move(
@@ -276,7 +276,7 @@ describe('what a viewer may do', () => {
         null,
         b.me,
       ),
-    ).toThrow('Only its owner');
+    ).toThrow('Only its owner’s computer');
     expect(() => b.lan.offer(project.id)).toThrow('Only the owner');
 
     // A modified app gets no further, because the host checks as well.
@@ -285,9 +285,12 @@ describe('what a viewer may do', () => {
     raw.hello(randomUUID(), { how: 'code', token });
     await raw.next('welcome');
     const editId = randomUUID();
-    const changes = { url: 'http://evil' };
-    raw.send({ type: 'edit', editId, projectId: project.id, item: ref, changes });
-    expect(await raw.next('rejected')).toMatchObject({ editId });
+    const edit = {
+      ...{ kind: 'updateRequest', id: request.id, base: 1 },
+      changes: { url: 'http://evil' },
+    };
+    raw.send({ type: 'edit', editId, rootId: project.id, edit });
+    expect(await raw.next('rejected')).toMatchObject({ editId, code: 'not_allowed' });
     expect(requestOf(a, request.id)?.url).toBe('');
   });
 
@@ -299,9 +302,9 @@ describe('what a viewer may do', () => {
     const { token } = decodeInvite(a.lan.invite(shared.id).code);
     raw.hello(randomUUID(), { how: 'code', token });
     await raw.next('shares');
-    raw.send({ type: 'subscribe', projectId: hidden.id, known: [] });
-    raw.send({ type: 'viewing', item: { projectId: hidden.id, id: hidden.id } });
-    raw.send({ type: 'subscribe', projectId: shared.id, known: [] });
+    raw.send({ type: 'subscribe', rootId: hidden.id, known: [] });
+    raw.send({ type: 'viewing', item: { rootId: hidden.id, id: hidden.id, isEditing: false } });
+    raw.send({ type: 'subscribe', rootId: shared.id, known: [] });
     await raw.next('changes');
     a.services.library.rename({ type: 'project', id: hidden.id }, 'Hidden again', a.me);
     addRequest(a, shared.id, 'Marker');
@@ -339,7 +342,7 @@ describe('what a viewer may do', () => {
     await join(a, b, project.id);
     b.lan.leave(project.id);
     await until(() => libraryOf(b).projects.length === 0);
-    expect(a.state.shares).toEqual([{ projectId: project.id, people: [] }]);
+    expect(a.state.shares).toEqual([{ rootId: project.id, role: 'viewer', people: [] }]);
   });
 });
 
@@ -471,8 +474,8 @@ describe('untrusted data', () => {
     const attacks: ((raw: Awaited<ReturnType<typeof rawPeer>>) => void)[] = [
       (raw) => raw.socket.send('{"type":'),
       (raw) => raw.socket.send(Buffer.from([1, 2, 3])),
-      (raw) => raw.send({ type: 'subscribe', projectId: 'x', known: [] }),
-      (raw) => raw.socket.send('x'.repeat(5 * 1024 * 1024)),
+      (raw) => raw.send({ type: 'subscribe', rootId: 'x', known: [] }),
+      (raw) => raw.socket.send('x'.repeat(9 * 1024 * 1024)),
       (raw) => {
         for (let i = 0; i < 400; i++) raw.send({ type: 'viewing', item: null });
       },
@@ -483,7 +486,7 @@ describe('untrusted data', () => {
       await until(() => raw.isClosed());
     }
     const strange = await rawPeer(a.port);
-    strange.send({ type: 'subscribe', projectId: project.id, known: [] });
+    strange.send({ type: 'subscribe', rootId: project.id, known: [] });
     await until(() => strange.isClosed());
     expect(strange.text()).not.toContain('Shop');
     await member();

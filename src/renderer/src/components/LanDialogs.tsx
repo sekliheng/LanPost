@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import { groupFingerprint, type LanState } from '../../../shared/lan.ts';
+import { groupFingerprint, type LanState, type Role } from '../../../shared/lan.ts';
 import { attempt } from '../lib/actions.ts';
 import { api, messageOf, unwrap } from '../lib/api.ts';
 import { activeWorkspace, inOrder, useReady } from '../stores/data.ts';
 import { useUi } from '../stores/ui.ts';
+import { RoleSelect } from './RoleSelect.tsx';
 import { Button, Checkbox, inputStyle, Modal } from './ui.tsx';
 
 /** What the state of the network asks of the user. */
@@ -52,8 +53,8 @@ function NameDialog({ suggestion }: { suggestion: string }) {
         }}
       >
         <p className="mb-3 text-muted">
-          People on your local network see this name if you share projects with them. Sharing is off
-          until you turn it on.
+          People on your local network see this name if you share something with them. Sharing is
+          off until you turn it on.
         </p>
         <input
           aria-label="Your name"
@@ -84,18 +85,28 @@ function NameDialog({ suggestion }: { suggestion: string }) {
 
 /** Never takes the focus, so that nobody is let in by a key that was meant for something else. */
 function JoinRequest({ request }: { request: LanState['requests'][number] }) {
-  const { lan, projects } = useReady((s) => s);
-  const [chosen, setChosen] = useState(() => lan.shares.map(({ projectId }) => projectId));
-  const own = inOrder([...projects.values()].filter((p) => p.hostPeerId === null));
-  const answer = (projectIds: string[] | null) =>
-    attempt(() => unwrap(api.answerRequest({ requestId: request.id, projectIds })));
+  const { lan, projects, documents } = useReady((s) => s);
+  const [chosen, setChosen] = useState<Readonly<Record<string, Role | undefined>>>(() =>
+    Object.fromEntries(lan.shares.map(({ rootId, role }) => [rootId, role])),
+  );
+  // Of the documents, only the ones that are shared on their own.
+  const own = [
+    ...inOrder([...projects.values()].filter((p) => p.hostPeerId === null)),
+    ...lan.shares.flatMap(({ rootId }) => documents.get(rootId) ?? []),
+  ];
+  const roots = own.flatMap(({ id }) => {
+    const role = chosen[id];
+    return role ? [{ rootId: id, role }] : [];
+  });
+  const answer = (given: typeof roots | null) =>
+    attempt(() => unwrap(api.answerRequest({ requestId: request.id, roots: given })));
   return (
     <section
       role="alert"
       aria-label={`${request.name} wants to join`}
       className="w-100 rounded-lg border border-accent bg-raised p-4 shadow-xl"
     >
-      <h2 className="font-semibold">{request.name} wants to see your projects</h2>
+      <h2 className="font-semibold">{request.name} wants to join you</h2>
       <p className="mt-1 mb-2 text-xs text-muted">
         From {request.address}. Accept only if you know them and both codes are the same on their
         screen.
@@ -105,26 +116,35 @@ function JoinRequest({ request }: { request: LanState['requests'][number] }) {
         <Fingerprint label="Your device" value={lan.device.fingerprint} />
       </div>
       <fieldset className="mt-3">
-        <legend className="text-xs text-muted">They can view and send requests in</legend>
+        <legend className="text-xs text-muted">What they get, and what they may do</legend>
         <div className="mt-1 max-h-32 overflow-y-auto">
           {own.map(({ id, name }) => (
-            <label key={id} className="flex h-6 items-center gap-2">
-              <Checkbox
-                label={name}
-                checked={chosen.includes(id)}
-                onChange={({ target }) =>
-                  setChosen(target.checked ? [...chosen, id] : chosen.filter((c) => c !== id))
-                }
-              />
-              <span className="truncate">{name}</span>
-            </label>
+            <div key={id} className="flex h-8 items-center gap-2">
+              <label className="flex min-w-0 flex-1 items-center gap-2">
+                <Checkbox
+                  label={name}
+                  checked={chosen[id] !== undefined}
+                  onChange={({ target }) =>
+                    setChosen({ ...chosen, [id]: target.checked ? 'viewer' : undefined })
+                  }
+                />
+                <span className="truncate">{name}</span>
+              </label>
+              {chosen[id] && (
+                <RoleSelect
+                  label={`Role in ${name}`}
+                  value={chosen[id]}
+                  onChange={(role) => setChosen({ ...chosen, [id]: role })}
+                />
+              )}
+            </div>
           ))}
           {own.length === 0 && <p>You have no projects yet.</p>}
         </div>
       </fieldset>
       <div className="mt-3 flex justify-end gap-2">
         <Button onClick={() => answer(null)}>Decline</Button>
-        <Button variant="primary" disabled={chosen.length === 0} onClick={() => answer(chosen)}>
+        <Button variant="primary" disabled={roots.length === 0} onClick={() => answer(roots)}>
           They match, accept
         </Button>
       </div>

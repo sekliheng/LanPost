@@ -40,7 +40,8 @@ export const looksSecret = (name: string, value: string): boolean =>
 /** Longer text is only checked this far, to stay quick. */
 const MAX_TEXT = 1_000_000;
 
-function inText(text: string): boolean {
+/** For text of any kind, such as a body or a document. */
+export function hasSecretText(text: string): boolean {
   const checked = text.slice(0, MAX_TEXT);
   if (secretValue.test(checked)) return true;
   const pairs = /"([^"\\]{1,60})"\s*:\s*"([^"\\]{1,2000})"|([\w.-]{1,60})=([^&\s"'<>]{1,2000})/g;
@@ -73,10 +74,10 @@ export function findInRequest(request: RequestContent): SecretPlace[] {
       places.push(...inRows('Body field', body.rows));
       break;
     case 'raw':
-      if (inText(body.text)) places.push('Body');
+      if (hasSecretText(body.text)) places.push('Body');
       break;
     case 'graphql':
-      if (inText(body.query) || inText(body.variables)) places.push('Body');
+      if (hasSecretText(body.query) || hasSecretText(body.variables)) places.push('Body');
       break;
     case 'none':
     case 'binary':
@@ -89,5 +90,5 @@ export function findInResponse(headers: HeaderList, body: string): SecretPlace[]
   const rows = headers
     .filter(([name]) => name.toLowerCase() !== 'set-cookie')
     .map(([key, value]) => ({ key, value }));
-  return [...inRows('Response header', rows), ...(inText(body) ? ['Response body'] : [])];
+  return [...inRows('Response header', rows), ...(hasSecretText(body) ? ['Response body'] : [])];
 }

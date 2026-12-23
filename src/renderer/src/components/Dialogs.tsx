@@ -1,32 +1,40 @@
 import { useState } from 'react';
-import { findInRequest } from '../../../shared/findSecrets.ts';
+import { findInRequest, hasSecretText } from '../../../shared/findSecrets.ts';
 import { recordNameSchema } from '../../../shared/records.ts';
-import { discardTab, listPlaces, saveNewRequest, saveTab } from '../lib/actions.ts';
-import { useIsSharedByUs } from '../lib/sharing.ts';
+import {
+  discardTab,
+  listPlaces,
+  saveNewDocument,
+  saveNewRequest,
+  saveTab,
+} from '../lib/actions.ts';
+import { hostOf, useIsShared } from '../lib/sharing.ts';
 import { api, messageOf, unwrap } from '../lib/api.ts';
 import { activeWorkspace, getReady, useReady } from '../stores/data.ts';
 import { getTab, tabContent } from '../stores/tabs.ts';
 import { closeDialog, useUi, type OpenDialog } from '../stores/ui.ts';
 import { CookieDialog } from './CookiesPage.tsx';
-import { CommandPalette } from './CommandPalette.tsx';
+import { CommandPalette, RequestPicker } from './CommandPalette.tsx';
+import { ConflictDialog } from './ConflictDialog.tsx';
 import { ShareDialog } from './ShareDialog.tsx';
 import { Button, inputStyle, Modal } from './ui.tsx';
 
 export function Dialogs() {
   const dialog = useUi((s) => s.dialog);
+  const conflict = useUi((s) => s.conflicts[0]);
   switch (dialog?.kind) {
     case undefined:
-      return null;
+      return conflict ? <ConflictDialog key={conflict.id} question={conflict} /> : null;
     case 'name':
       return <NameDialog {...dialog} />;
     case 'confirm':
       return (
         <Modal title={dialog.title} onClose={closeDialog}>
-          <p>{dialog.message}</p>
+          <p className="wrap-anywhere">{dialog.message}</p>
           <div className="mt-4 flex justify-end gap-2">
             <Button onClick={closeDialog}>Cancel</Button>
             <Button
-              variant="danger"
+              variant={dialog.isSafe ? 'primary' : 'danger'}
               onClick={() => {
                 closeDialog();
                 dialog.run();
@@ -40,7 +48,11 @@ export function Dialogs() {
     case 'save-request':
       return <SaveRequestDialog {...dialog} />;
     case 'share':
-      return <ShareDialog projectId={dialog.projectId} />;
+      return <ShareDialog rootId={dialog.rootId} />;
+    case 'save-document':
+      return <SaveDocumentDialog {...dialog} />;
+    case 'pick-request':
+      return <RequestPicker {...dialog} />;
     case 'close-tab':
       return <CloseTabDialog tabId={dialog.tabId} />;
     case 'cookie':
@@ -145,21 +157,15 @@ function SaveRequestDialog({ tabId, then }: Props<'save-request'>) {
   const [projectName, setProjectName] = useState('My project');
   const tab = getTab(tabId);
   const record = useReady((s) => s.requests.get(tab?.recordId ?? ''));
-  const isShared = useIsSharedByUs(places.find((p) => p.id === placeId)?.projectId);
+  const isShared = useIsShared(places.find((p) => p.id === placeId)?.projectId);
   const secrets = isShared && tab ? findInRequest(tabContent(tab, record)) : [];
 
   const { field, message, isBusy, onSubmit } = useNameForm(
     record?.name ?? suggestName(tabId),
     async (name) => {
-      let place = places.find((p) => p.id === placeId);
-      if (!place) {
-        const parsed = recordNameSchema.safeParse(projectName);
-        if (!parsed.success) throw new Error('Enter a name for the new project.');
-        const workspaceId = activeWorkspace(getReady()).id;
-        const project = await unwrap(api.createProject({ workspaceId, name: parsed.data }));
-        place = { id: project.id, projectId: project.id, folderId: null, label: '' };
-      }
-      await saveNewRequest(tabId, name, { projectId: place.projectId, folderId: place.folderId });
+      const place = places.find((p) => p.id === placeId);
+      const projectId = place?.projectId ?? (await makeProject(projectName));
+      await saveNewRequest(tabId, name, { projectId, folderId: place?.folderId ?? null });
       then?.();
     },
   );
@@ -173,30 +179,7 @@ function SaveRequestDialog({ tabId, then }: Props<'save-request'>) {
         }}
       >
         {field}
-        <label htmlFor="save-place" className="mt-3 mb-1 block text-muted">
-          Save in
-        </label>
-        <select
-          id="save-place"
-          value={placeId}
-          onChange={(event) => setPlaceId(event.target.value)}
-          className={`${inputStyle} h-8 w-full`}
-        >
-          {places.map((place) => (
-            <option key={place.id} value={place.id}>
-              {place.label}
-            </option>
-          ))}
-          <option value={NEW_PROJECT}>New project…</option>
-        </select>
-        {placeId === NEW_PROJECT && (
-          <input
-            aria-label="Project name"
-            value={projectName}
-            onChange={(event) => setProjectName(event.target.value)}
-            className={`${inputStyle} mt-2 h-8 w-full`}
-          />
-        )}
+        <PlaceField places={places} {...{ placeId, setPlaceId, projectName, setProjectName }} />
         {secrets.length > 0 && (
           <p role="alert" className="mt-3 text-danger">
             This project is shared, and these places look like they hold a secret:{' '}
@@ -215,12 +198,111 @@ function SaveRequestDialog({ tabId, then }: Props<'save-request'>) {
   );
 }
 
+function SaveDocumentDialog({ documentId, tabId, then }: Props<'save-document'>) {
+  const [places] = useState(() => listPlaces().filter(({ folderId }) => folderId === null));
+  const [placeId, setPlaceId] = useState(
+    () => places.find(({ projectId }) => hostOf(projectId) === null)?.id ?? NEW_PROJECT,
+  );
+  const [projectName, setProjectName] = useState('My project');
+  const record = useReady((s) => s.documents.get(documentId ?? ''));
+  const text = getTab(tabId ?? '')?.text ?? record?.content ?? '';
+  const isShared = useIsShared(placeId);
+  const isWarned = isShared && hasSecretText(text);
+  const { field, message, isBusy, onSubmit } = useNameForm(
+    record?.name ?? 'My document',
+    async (name) => {
+      const projectId = placeId === NEW_PROJECT ? await makeProject(projectName) : placeId;
+      await saveNewDocument({ documentId, tabId }, name, projectId);
+      then?.();
+    },
+  );
+  return (
+    <Modal title="Save a copy" onClose={closeDialog}>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          void onSubmit();
+        }}
+      >
+        {field}
+        <PlaceField places={places} {...{ placeId, setPlaceId, projectName, setProjectName }} />
+        {isWarned && (
+          <p role="alert" className="mt-3 text-danger">
+            This project is shared, and the text looks like it holds a secret. Everyone with access
+            will see it.
+          </p>
+        )}
+        {message}
+        <div className="mt-4 flex justify-end gap-2">
+          <Button onClick={closeDialog}>Cancel</Button>
+          <Button type="submit" variant="primary" disabled={isBusy}>
+            {isWarned ? 'Save and share' : 'Save'}
+          </Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+async function makeProject(name: string): Promise<string> {
+  const parsed = recordNameSchema.safeParse(name);
+  if (!parsed.success) throw new Error('Enter a name for the new project.');
+  const workspaceId = activeWorkspace(getReady()).id;
+  return (await unwrap(api.createProject({ workspaceId, name: parsed.data }))).id;
+}
+
+function PlaceField({
+  places,
+  placeId,
+  setPlaceId,
+  projectName,
+  setProjectName,
+}: {
+  places: readonly { id: string; label: string }[];
+  placeId: string;
+  setPlaceId: (id: string) => void;
+  projectName: string;
+  setProjectName: (name: string) => void;
+}) {
+  return (
+    <>
+      <label htmlFor="save-place" className="mt-3 mb-1 block text-muted">
+        Save in
+      </label>
+      <select
+        id="save-place"
+        value={placeId}
+        onChange={(event) => setPlaceId(event.target.value)}
+        className={`${inputStyle} h-8 w-full`}
+      >
+        {places.map((place) => (
+          <option key={place.id} value={place.id}>
+            {place.label}
+          </option>
+        ))}
+        <option value={NEW_PROJECT}>New project…</option>
+      </select>
+      {placeId === NEW_PROJECT && (
+        <input
+          aria-label="Project name"
+          value={projectName}
+          onChange={(event) => setProjectName(event.target.value)}
+          className={`${inputStyle} mt-2 h-8 w-full`}
+        />
+      )}
+    </>
+  );
+}
+
 function CloseTabDialog({ tabId }: { tabId: string }) {
-  const name = useReady((s) => s.requests.get(getTab(tabId)?.recordId ?? '')?.name);
+  const { recordId, kind } = getTab(tabId) ?? {};
+  const name = useReady(
+    (s) => (s.requests.get(recordId ?? '') ?? s.documents.get(recordId ?? ''))?.name,
+  );
   return (
     <Modal title="Save your changes?" onClose={closeDialog}>
       <p>
-        {name ? `“${name}”` : 'This request'} has changes that are not saved. They will be lost if
+        {name ? `“${name}”` : `This ${kind}`} has changes that are not saved. They will be lost if
         you close the tab without saving.
       </p>
       <div className="mt-4 flex justify-end gap-2">

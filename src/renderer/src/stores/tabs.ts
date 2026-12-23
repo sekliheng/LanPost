@@ -6,8 +6,9 @@ import {
   emptyRequest,
   type RequestContent,
 } from '../../../shared/requests.ts';
+import { rebase } from '../../../shared/merge.ts';
 import type { SavedTabs, Tab } from '../../../shared/tabs.ts';
-import type { RequestRecord } from '../../../shared/records.ts';
+import type { DocumentRecord, RequestRecord } from '../../../shared/records.ts';
 
 export type ResponseState =
   | { status: 'sending'; sendId: string; startedAt: number }
@@ -28,13 +29,21 @@ export const useTabs = create<TabsState>(() => ({
   responses: {},
 }));
 
+/** A tab without unsaved edits. */
+export const saved = {
+  draft: null,
+  draftBase: null,
+  text: null,
+  textBase: null,
+  draftBaseRevision: null,
+} satisfies Partial<Tab>;
+
 export const newTab = (tab: Partial<Tab>): Tab => ({
   id: crypto.randomUUID(),
   kind: 'request',
   recordId: null,
   projectId: null,
-  draft: null,
-  draftBaseRevision: null,
+  ...saved,
   ...tab,
 });
 
@@ -74,6 +83,9 @@ export const updateTab = (id: string, changes: Partial<Tab>) =>
     tabs: tabs.map((tab) => (tab.id === id ? { ...tab, ...changes } : tab)),
   }));
 
+export const replaceTab = (next: Tab) =>
+  useTabs.setState(({ tabs }) => ({ tabs: tabs.map((tab) => (tab.id === next.id ? next : tab)) }));
+
 /** What the editor shows: unsaved edits if there are any, else the saved request. */
 export const tabContent = (tab: Tab, record: RequestRecord | undefined): RequestContent =>
   tab.draft ?? (record ? contentOf(record) : emptyRequest());
@@ -86,14 +98,65 @@ export function withEdit(
 ): Tab {
   const draft = { ...tabContent(tab, record), ...changes };
   if (record && changedFields(contentOf(record), draft).length === 0) {
-    return { ...tab, draft: null, draftBaseRevision: null };
+    return { ...tab, ...saved };
   }
-  return { ...tab, draft, draftBaseRevision: tab.draftBaseRevision ?? record?.revision ?? null };
+  const draftBase = tab.draftBase ?? (record ? contentOf(record) : null);
+  return {
+    ...tab,
+    ...{ draft, draftBase, draftBaseRevision: tab.draftBaseRevision ?? record?.revision ?? null },
+  };
 }
 
-export const isUnsaved = (tab: Tab): boolean =>
-  tab.draft !== null &&
-  (tab.recordId !== null || changedFields(emptyRequest(), tab.draft).length > 0);
+/** The same for the text of a document. */
+export function withText(tab: Tab, record: DocumentRecord | undefined, text: string): Tab {
+  if (record && (record.content === text || tab.textBase === text)) return { ...tab, ...saved };
+  return {
+    ...tab,
+    text,
+    textBase: tab.textBase ?? record?.content ?? null,
+    draftBaseRevision: tab.draftBaseRevision ?? record?.revision ?? null,
+  };
+}
+
+/**
+ * Brings unsaved edits up to date after the record changed. Where both changed the same thing,
+ * the edits and their base stay, so the conflict can be found again at any time.
+ */
+export function withLatest(tab: Tab, record: RequestRecord | DocumentRecord): Tab {
+  if ('content' in record) {
+    if (tab.text === null) return tab;
+    if (tab.text === record.content || tab.text === tab.textBase) return { ...tab, ...saved };
+    const isConflict = tab.textBase !== null && tab.textBase !== record.content;
+    if (isConflict) return tab;
+    return { ...tab, textBase: record.content, draftBaseRevision: record.revision };
+  }
+  if (tab.draft === null) return tab;
+  const now = contentOf(record);
+  const { draft, base, conflicts } = rebase(tab.draftBase ?? now, tab.draft, now);
+  if (changedFields(now, draft).length === 0) return { ...tab, ...saved };
+  const draftBaseRevision = conflicts.length > 0 ? tab.draftBaseRevision : record.revision;
+  return { ...tab, draft, draftBase: base, draftBaseRevision };
+}
+
+/** Parts of a request, or the text of a document, that someone else has changed as well. */
+export function conflictsOf(
+  tab: Tab,
+  record: RequestRecord | DocumentRecord | undefined,
+): readonly string[] {
+  if (!record) return [];
+  if ('content' in record) {
+    const isChanged = tab.text !== null && tab.textBase !== null;
+    return isChanged && tab.textBase !== record.content && tab.text !== record.content
+      ? ['content']
+      : [];
+  }
+  if (!tab.draft || !tab.draftBase) return [];
+  return rebase(tab.draftBase, tab.draft, contentOf(record)).conflicts;
+}
+
+export const isUnsaved = ({ draft, text, recordId }: Tab): boolean =>
+  text !== null ||
+  (draft !== null && (recordId !== null || changedFields(emptyRequest(), draft).length > 0));
 
 export const setResponse = (tabId: string, response: ResponseState) =>
   useTabs.setState(({ responses, tabs }) =>

@@ -1,8 +1,11 @@
-import type { Invite, LanPeer, LanState } from '../../shared/lan.ts';
+import type { ActivityEntry } from '../../shared/activity.ts';
+import type { Edit, EditResult } from '../../shared/edits.ts';
+import type { Invite, LanPeer, LanState, Role, Viewing } from '../../shared/lan.ts';
 import { parseAddress } from '../../shared/lan.ts';
 import type { Services } from '../services/index.ts';
 import { AppError } from '../services/errors.ts';
-import type { Identity } from '../services/peers.ts';
+import { LOCAL_FIELD } from '../services/variables.ts';
+import type { Identity, Offer } from '../services/peers.ts';
 import {
   describeDialError,
   dialAny,
@@ -15,8 +18,11 @@ import type { Discovery, NearbyDevice, StartDiscovery } from './discovery.ts';
 import { LanHost } from './host.ts';
 import { createIdentity, fingerprintOf } from './identity.ts';
 import { decodeInvite } from './inviteCode.ts';
+import { foreignId, replaceEditIds } from './serialize.ts';
 
 const MAX_RETRY_MS = 30_000;
+/** Systems do not tell when the network changes, so the addresses are compared. */
+const CHECK_NETWORK_MS = 3_000;
 
 export interface LanOptions {
   bindAddress: string;
@@ -67,13 +73,15 @@ export class LanService {
   #fingerprint: string | null = null;
   #nearby: NearbyDevice[] = [];
   #joining: Joining | undefined;
-  #viewing: { projectId: string; id: string } | null = null;
+  #viewing: Viewing | null = null;
   #wanted: { isOn: boolean; port: number };
   #switching: Promise<void> = Promise.resolve();
   #isAnnouncing = false;
   #isSyncing = false;
   /** The app is closing, and the database with it. */
   #isStopped = false;
+  #knownAddresses = '';
+  #watch: ReturnType<typeof setInterval> | undefined;
   readonly #stopListening: () => void;
 
   constructor(services: Services, options: LanOptions) {
@@ -103,11 +111,15 @@ export class LanService {
   getState(): LanState {
     const { peers } = this.#services;
     const host = this.#running?.host;
-    const sharesOf = new Map<string, LanState['shares'][number]['people']>();
-    for (const projectId of peers.listOffers()) sharesOf.set(projectId, []);
-    for (const { projectId, peerId, role } of peers.listShares()) {
-      sharesOf.set(projectId, [...(sharesOf.get(projectId) ?? []), { peerId, role }]);
-    }
+    const all = peers.listShares();
+    const shares = peers.listOffers().map(({ rootId, role }) => ({
+      rootId,
+      role,
+      people: all
+        .filter((share) => share.rootId === rootId)
+        .map((share) => ({ peerId: share.peerId, role: share.role })),
+    }));
+    const sessions = [...this.#links.values()].flatMap(({ session }) => session ?? []);
     return {
       status: this.#status,
       error: this.#error,
@@ -136,14 +148,15 @@ export class LanService {
             : null,
         };
       }),
-      shares: [...sharesOf].map(([projectId, people]) => ({ projectId, people })),
+      shares,
       presence: [
-        ...[...sharesOf.keys()].map((projectId) => ({
-          projectId,
-          people: host?.peopleIn(projectId) ?? [],
+        ...shares.map(({ rootId }) => ({
+          rootId,
+          people: host?.peopleIn(rootId) ?? [],
         })),
-        ...[...this.#links.values()].flatMap(({ session }) => session?.presence ?? []),
+        ...sessions.flatMap((session) => session.presence),
       ].filter(({ people }) => people.length > 0),
+      access: sessions.flatMap((session) => session.access),
     };
   }
 
@@ -162,7 +175,7 @@ export class LanService {
     await this.#switching;
   }
 
-  invite(projectId: string): Invite {
+  invite(rootId: string, role: Role = 'viewer'): Invite {
     const { host, port } = this.#requireOn();
     if (this.#options.addresses().length === 0) {
       throw new AppError(
@@ -170,32 +183,33 @@ export class LanService {
         'This computer is not connected to a local network. Connect to one, then try again.',
       );
     }
-    const invite = host.invite(projectId, 'viewer', port);
+    const invite = host.invite(rootId, role, port);
     this.#changed();
     return invite;
   }
 
-  offer(projectId: string): void {
+  offer(rootId: string, role: Role = 'viewer'): void {
     this.#requireOn();
-    this.#services.peers.offer(projectId, 'viewer');
+    this.#services.peers.offer(rootId, role);
     this.#sharesChanged();
   }
 
-  stopSharing(projectId: string): void {
-    this.#services.peers.stopSharing(projectId);
+  stopSharing(rootId: string): void {
+    this.#services.peers.stopSharing(rootId);
     this.#sharesChanged();
   }
 
-  grant(projectId: string, peerId: string): void {
+  /** Lets someone in, or changes their role. Takes effect at once. */
+  grant(rootId: string, peerId: string, role: Role = 'viewer'): void {
     if (!this.#services.peers.get(peerId)) {
       throw new AppError('not_found', 'You are no longer paired with this device.');
     }
-    this.#services.peers.share(projectId, peerId, 'viewer');
+    this.#services.peers.share(rootId, peerId, role);
     this.#sharesChanged();
   }
 
-  revoke(projectId: string, peerId: string): void {
-    this.#services.peers.unshare(projectId, peerId);
+  revoke(rootId: string, peerId: string): void {
+    this.#services.peers.unshare(rootId, peerId);
     this.#sharesChanged();
   }
 
@@ -206,15 +220,15 @@ export class LanService {
     this.#sharesChanged();
   }
 
-  answer(requestId: string, projectIds: readonly string[] | null): void {
+  answer(requestId: string, roots: readonly Offer[] | null): void {
     const { host } = this.#requireOn();
-    for (const projectId of projectIds ?? []) this.#services.peers.offer(projectId, 'viewer');
-    host.answer(requestId, projectIds);
+    for (const { rootId, role } of roots ?? []) this.#services.peers.offer(rootId, role);
+    host.answer(requestId, roots);
     this.#changed();
   }
 
   /** Tells people who follow the same project what this user has open. */
-  setViewing(item: { projectId: string; id: string } | null): void {
+  setViewing(item: Viewing | null): void {
     if (JSON.stringify(item) === JSON.stringify(this.#viewing)) return;
     this.#viewing = item;
     this.#running?.host.setViewing(item);
@@ -271,8 +285,8 @@ export class LanService {
   }
 
   /** Gives up access to a project someone shares with us. */
-  leave(projectId: string): void {
-    const peerId = this.#services.library.hostOf(projectId);
+  leave(rootId: string): void {
+    const peerId = this.#services.library.hostOf(rootId);
     if (peerId === null) return;
     const session = this.#links.get(peerId)?.session;
     if (!session) {
@@ -281,7 +295,98 @@ export class LanService {
         'Its owner is offline, so they cannot be told. Try again when they are online, or remove them under Network.',
       );
     }
-    session.send({ type: 'leave', projectId });
+    session.send({ type: 'leave', rootId });
+  }
+
+  // Changing things
+
+  /**
+   * Makes a change where the data belongs: here, or on the computer of the person who shares it.
+   * Then it arrives here like any change of theirs.
+   */
+  async edit(edit: Edit): Promise<EditResult> {
+    const { edits, localActor, localValues, variables, sharedProjects } = this.#services;
+    const { rootId, hostPeerId } = edits.targetOf(edit);
+    if (hostPeerId === null || rootId === null) return edits.apply(edit, localActor);
+    const session = this.#links.get(hostPeerId)?.session;
+    const role = session?.access.find((access) => access.rootId === rootId)?.role;
+    if (!session || !role) {
+      throw new AppError(
+        'not_allowed',
+        'Its owner is offline, so this cannot be changed now. What you typed is kept.',
+      );
+    }
+    if (role !== 'editor') {
+      throw new AppError('not_allowed', 'You can view this, but not change it.');
+    }
+    // Passwords and file locations stay here. They are found again under the ID that comes back.
+    const known = sharedProjects.privateIds(rootId);
+    replaceEditIds(edit, (id) => {
+      if (known.has(id)) return id;
+      const back = foreignId(hostPeerId, foreignId(localActor.deviceId, id));
+      localValues.copy(id, back);
+      return id;
+    });
+    if (edit.kind === 'createVariable' && edit.isSecret) {
+      const result = await session.edit(rootId, edit);
+      const [made] = result;
+      if (made && edit.value !== '') await variables.setLocal(made.id, edit.value);
+      return result;
+    }
+    if (edit.kind === 'setSecret' && edit.isSecret) {
+      const value = variables.shownValue(edit.id);
+      const result = await session.edit(rootId, edit);
+      // The shared value is gone now, but whoever could see it can go on using it.
+      const isKept = localValues.kindOf(edit.id, LOCAL_FIELD) === 'secret';
+      if (value !== '' && !isKept) await variables.setLocal(edit.id, value);
+      return result;
+    }
+    return session.edit(rootId, edit);
+  }
+
+  /** Who changed what. The owner's computer has the list. */
+  async activity(rootId: string): Promise<ActivityEntry[]> {
+    const { activity, peers } = this.#services;
+    const peerId = this.#services.library.hostOf(rootId);
+    if (peerId === null) {
+      return activity.list(rootId, 0, (id) =>
+        id === peers.deviceId ? (peers.getName() ?? 'You') : (peers.get(id)?.name ?? null),
+      );
+    }
+    const session = this.#links.get(peerId)?.session;
+    if (!session) {
+      throw new AppError(
+        'not_allowed',
+        'The activity list is on the owner’s computer, which is offline.',
+      );
+    }
+    return session.activity(rootId);
+  }
+
+  /** Call when this computer wakes up. */
+  wake(): void {
+    if (this.#running) this.#networkChanged(this.#running);
+  }
+
+  #checkNetwork(): void {
+    const running = this.#running;
+    const addresses = this.#options.addresses().join();
+    if (!running || addresses === this.#knownAddresses) return;
+    this.#networkChanged(running);
+  }
+
+  /** Finds out at once which connections still work, instead of waiting for a timeout. */
+  #networkChanged(running: Running): void {
+    this.#knownAddresses = this.#options.addresses().join();
+    // Discovery listens on the adapters that were there when it started.
+    this.#nearby = [];
+    this.#restartDiscovery(running);
+    for (const [peerId, link] of this.#links) {
+      link.failures = 0;
+      if (link.session) link.session.probe();
+      else if (link.status !== 'blocked') this.#connect(peerId, link);
+    }
+    this.#changed();
   }
 
   // Turning on and off
@@ -309,7 +414,7 @@ export class LanService {
   }
 
   async #turnOn(port: number): Promise<void> {
-    const { peers, sharedProjects } = this.#services;
+    const { peers, sharedProjects, edits, activity } = this.#services;
     let host: LanHost | undefined;
     try {
       if (peers.getName() === null) {
@@ -319,7 +424,7 @@ export class LanService {
       const fingerprint = fingerprintOf(identity);
       this.#fingerprint = fingerprint;
       host = new LanHost({
-        ...{ identity, fingerprint, peers, projects: sharedProjects },
+        ...{ identity, fingerprint, peers, projects: sharedProjects, edits, activity },
         bindAddress: this.#options.bindAddress,
         addresses: this.#options.addresses,
         onChange: () => this.#changed(),
@@ -332,6 +437,8 @@ export class LanService {
       this.#status = 'on';
       this.#error = null;
       this.#restartDiscovery(running);
+      this.#knownAddresses = this.#options.addresses().join();
+      this.#watch = setInterval(() => this.#checkNetwork(), CHECK_NETWORK_MS);
       for (const { id, isHost } of peers.list()) if (isHost) this.#addLink(id);
     } catch (error) {
       await host?.stop();
@@ -341,6 +448,7 @@ export class LanService {
   }
 
   async #turnOff(): Promise<void> {
+    clearInterval(this.#watch);
     if (this.#joining) this.cancelJoin();
     for (const peerId of [...this.#links.keys()]) this.#removeLink(peerId);
     const running = this.#running;
@@ -631,6 +739,12 @@ export class LanService {
         const list = names.map((name) => `“${name}”`).join(', ');
         this.#notify(`${list} from ${nameOf()} is no longer shared with you.`);
       },
+      onRole: (name: string, role: Role) =>
+        this.#notify(
+          role === 'editor'
+            ? `${nameOf()} lets you change “${name}” now.`
+            : `${nameOf()} lets you only view “${name}” now. Unsaved edits are kept in their tabs.`,
+        ),
       onOmitted: (name: string) =>
         this.#notify(`“${name}” from ${nameOf()} is too large to be shared.`, 'error'),
     };
@@ -671,7 +785,7 @@ export class LanService {
   #dropHost(peerId: string): void {
     const { peers, sharedProjects } = this.#services;
     this.#removeLink(peerId);
-    for (const id of sharedProjects.listFrom(peerId)) sharedProjects.removeProject(peerId, id);
+    for (const id of sharedProjects.listFrom(peerId)) sharedProjects.removeRoot(peerId, id);
     peers.setHost(peerId, null);
   }
 
@@ -679,7 +793,7 @@ export class LanService {
 
   #tellViewing(peerId: string, session: HostSession): void {
     const viewing = this.#viewing;
-    const isTheirs = viewing && this.#services.library.hostOf(viewing.projectId) === peerId;
+    const isTheirs = viewing && this.#services.library.hostOf(viewing.rootId) === peerId;
     session.send({ type: 'viewing', item: isTheirs ? viewing : null });
   }
 

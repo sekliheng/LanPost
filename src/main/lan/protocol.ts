@@ -1,6 +1,16 @@
 import { z } from 'zod';
-import { deviceNameSchema, personSchema, roleSchema } from '../../shared/lan.ts';
+import { activitySchema } from '../../shared/activity.ts';
+import { editSchema } from '../../shared/edits.ts';
+import { errorCodeSchema } from '../../shared/ipc.ts';
 import {
+  deviceNameSchema,
+  personSchema,
+  roleSchema,
+  rootTypeSchema,
+  viewingSchema,
+} from '../../shared/lan.ts';
+import {
+  documentSchema,
   environmentSchema,
   exampleSchema,
   folderSchema,
@@ -8,6 +18,7 @@ import {
   recordRefSchema,
   requestSchema,
   variableSchema,
+  type DocumentRecord,
   type Environment,
   type Example,
   type Folder,
@@ -16,10 +27,10 @@ import {
 } from '../../shared/records.ts';
 
 /** Raise this when an older version could misunderstand a message. */
-export const PROTOCOL = 1;
+export const PROTOCOL = 2;
 
-/** Largest messages. A host sends whole examples; a viewer only lists what it already has. */
-export const MAX_FROM_PEER = 4 * 1024 * 1024;
+/** Largest messages. Both can hold an example, which is a whole response. */
+export const MAX_FROM_PEER = 8 * 1024 * 1024;
 export const MAX_FROM_HOST = 32 * 1024 * 1024;
 /** Anything larger is left out, and the other person is told. */
 export const MAX_ITEM = 24 * 1024 * 1024;
@@ -35,6 +46,10 @@ export const wireItemSchema = z.discriminatedUnion('type', [
   }),
   z.object({ type: z.literal('folder'), record: folderSchema.omit(meta) }),
   z.object({ type: z.literal('request'), record: requestSchema.omit(meta) }),
+  z.object({
+    type: z.literal('document'),
+    record: documentSchema.omit({ ...meta, workspaceId: true, hostPeerId: true }),
+  }),
   z.object({ type: z.literal('environment'), record: environmentSchema.omit(meta) }),
   z.object({
     type: z.literal('variable'),
@@ -59,6 +74,7 @@ export type SharedItem =
     }
   | { type: 'folder'; record: Folder }
   | { type: 'request'; record: RequestRecord }
+  | { type: 'document'; record: DocumentRecord }
   | { type: 'environment'; record: Environment }
   | { type: 'variable'; record: Variable }
   | { type: 'example'; record: Example; body: Uint8Array };
@@ -87,24 +103,21 @@ export type Hello = z.infer<typeof helloSchema>;
 export const fromPeerSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('subscribe'),
-    projectId: z.uuid(),
+    rootId: z.uuid(),
     /** What it has already, so only differences are sent. */
     known: z
       .array(z.tuple([recordRefSchema.shape.type, z.uuid(), z.string().max(40)]))
       .max(100_000),
   }),
-  z.object({
-    type: z.literal('viewing'),
-    item: z.object({ projectId: z.uuid(), id: z.uuid() }).nullable(),
-  }),
-  z.object({ type: z.literal('leave'), projectId: z.uuid() }),
+  z.object({ type: z.literal('viewing'), item: viewingSchema.nullable() }),
+  z.object({ type: z.literal('leave'), rootId: z.uuid() }),
   z.object({
     type: z.literal('edit'),
     editId: z.uuid(),
-    projectId: z.uuid(),
-    item: recordRefSchema,
-    changes: z.record(z.string(), z.unknown()),
+    rootId: z.uuid(),
+    edit: editSchema,
   }),
+  z.object({ type: z.literal('activity'), askId: z.uuid(), rootId: z.uuid() }),
 ]);
 export type FromPeer = z.infer<typeof fromPeerSchema>;
 
@@ -132,11 +145,13 @@ export const fromHostSchema = z.discriminatedUnion('type', [
   /** The complete list, sent again whenever it changes. */
   z.object({
     type: z.literal('shares'),
-    projects: z.array(z.object({ id: z.uuid(), role: roleSchema })).max(1_000),
+    roots: z.array(z.object({ id: z.uuid(), type: rootTypeSchema, role: roleSchema })).max(1_000),
+    /** Documents that were shared alone, and now come with their project. */
+    covered: z.array(z.uuid()).max(1_000),
   }),
   z.object({
     type: z.literal('changes'),
-    projectId: z.uuid(),
+    rootId: z.uuid(),
     items: z.array(wireItemSchema),
     removed: z.array(recordRefSchema),
   }),
@@ -144,10 +159,22 @@ export const fromHostSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('omitted'), name: z.string().max(300) }),
   z.object({
     type: z.literal('presence'),
-    projectId: z.uuid(),
+    rootId: z.uuid(),
     people: z.array(personSchema).max(200),
   }),
-  z.object({ type: z.literal('rejected'), editId: z.uuid(), message: z.string().max(500) }),
+  /** An edit was applied. What it changed was sent before this. */
+  z.object({
+    type: z.literal('done'),
+    editId: z.uuid(),
+    result: z.array(recordRefSchema).max(100_000),
+  }),
+  z.object({
+    type: z.literal('rejected'),
+    editId: z.uuid(),
+    code: errorCodeSchema,
+    message: z.string().max(1_000),
+  }),
+  z.object({ type: z.literal('activity'), askId: z.uuid(), entries: activitySchema }),
 ]);
 export type FromHost = z.infer<typeof fromHostSchema>;
 

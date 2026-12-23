@@ -1,3 +1,4 @@
+import { Pencil } from 'lucide-react';
 import type { Person } from '../../../shared/lan.ts';
 import { useReady } from '../stores/data.ts';
 import { Tooltip } from './ui.tsx';
@@ -22,22 +23,40 @@ function Avatar({ name, isSmall = false }: { name: string; isSmall?: boolean }) 
   );
 }
 
+/**
+ * Everyone else who is online in these projects and documents, or in any if left out. Someone
+ * can be in a project and in a document shared from it, and is then listed once.
+ */
+export function usePeople(rootIds?: readonly (string | null)[]): Person[] {
+  const presence = useReady((s) => s.lan.presence);
+  const people = new Map<string, Person>();
+  for (const { rootId, people: list } of presence) {
+    if (rootIds && !rootIds.includes(rootId)) continue;
+    for (const person of list) {
+      if (!people.get(person.deviceId)?.itemId) people.set(person.deviceId, person);
+    }
+  }
+  return [...people.values()];
+}
+
 const MAX_SHOWN = 4;
 
-/** Who else is online in a project, and what they have open. */
-export function OnlinePeople({ projectId }: { projectId: string | null }) {
+/** Who else is online in a project or document, and what they have open. */
+export function OnlinePeople({ rootIds }: { rootIds: readonly (string | null)[] }) {
   const ready = useReady((s) => s);
-  const people = ready.lan.presence.find((p) => p.projectId === projectId)?.people ?? [];
+  const people = usePeople(rootIds);
   if (people.length === 0) return null;
   const nameOf = (id: string) =>
     ready.requests.get(id)?.name ??
+    ready.documents.get(id)?.name ??
     ready.folders.get(id)?.name ??
     ready.examples.get(id)?.name ??
     ready.environments.get(id)?.name ??
     ready.projects.get(id)?.name;
-  const describe = ({ name, itemId }: Person) => {
+  const describe = ({ name, itemId, isEditing }: Person) => {
     const item = itemId && nameOf(itemId);
-    return item ? `${name} is viewing “${item}”` : `${name} is online`;
+    if (!item) return `${name} is online`;
+    return `${name} is ${isEditing ? 'editing' : 'viewing'} “${item}”`;
   };
   const rest = people.slice(MAX_SHOWN);
   return (
@@ -68,18 +87,23 @@ export function OnlinePeople({ projectId }: { projectId: string | null }) {
   );
 }
 
-/** Marks an item in the tree that someone has open. */
-export function Viewers({ projectId, itemId }: { projectId: string | undefined; itemId: string }) {
-  const presence = useReady((s) => s.lan.presence);
-  const people =
-    presence
-      .find((p) => p.projectId === projectId)
-      ?.people.filter((person) => person.itemId === itemId) ?? [];
+/** Marks an item in the tree that someone has open or is editing. */
+export function Viewers({ itemId }: { itemId: string }) {
+  const people = usePeople().filter((person) => person.itemId === itemId);
   if (people.length === 0) return null;
-  const names = people.map(({ name }) => name).join(', ');
+  const list = (isEditing: boolean) =>
+    people
+      .filter((person) => person.isEditing === isEditing)
+      .map(({ name }) => name)
+      .join(', ');
+  const [editing, open] = [list(true), list(false)];
+  const text = [editing && `edited by ${editing}`, open && `open by ${open}`]
+    .filter(Boolean)
+    .join(', ');
   return (
-    <span className="flex shrink-0" title={`Open: ${names}`}>
-      <span className="sr-only">, open by {names}</span>
+    <span className="flex shrink-0 items-center gap-0.5" title={text}>
+      <span className="sr-only">, {text}</span>
+      {editing && <Pencil size={11} aria-hidden className="text-accent" />}
       {people.slice(0, 3).map(({ deviceId, name }) => (
         <Avatar key={deviceId} name={name} isSmall />
       ))}

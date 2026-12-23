@@ -150,7 +150,7 @@ Shares projects. Single documents follow in phase 5, when documents exist.
 - [x] Protocol: version check, zod schemas, size and rate limits, heartbeat
 - [x] Discovery by Bonjour, invite code, or IP and port
 - [x] Pairing: accept or decline, fingerprint comparison on both screens, pinning, block on change
-- [x] Share dialog (viewer only until phase 5 adds editors) with a warning for likely secrets in URLs, headers, bodies, scripts and examples; checked again on later saves
+- [x] Share dialog with a warning for likely secrets in URLs, headers, bodies, scripts and examples; checked again on later saves
 - [x] Allow-list serializer; unfilled secrets shown as "add your own value"
 - [x] "Shared with me", live updates, who is online and what they have open
 - [x] Remove a person or stop sharing, effective immediately
@@ -163,16 +163,16 @@ Shares projects. Single documents follow in phase 5, when documents exist.
 
 ### Phase 5: LAN sharing, editing
 
-- [ ] Editor role with host checks on every change; role changes apply immediately
-- [ ] Merge by field; comparison with keep mine, keep theirs, save mine as copy
-- [ ] "B is editing" marker
-- [ ] Offline: read-only cached copy, clear marking, "Duplicate to my projects"
-- [ ] Unsaved work kept if access is removed or the host goes offline
-- [ ] Reconnect with backoff, fetching only missed changes; full snapshot when needed
-- [ ] Sleep and wake, Wi-Fi and IP changes, several network adapters
-- [ ] Activity list
-- [ ] Documents: Markdown editor, safe preview, links to requests; share one document
-- [ ] Sharing both ways at once; three or more people
+- [x] Editor role with host checks on every change; role changes apply immediately
+- [x] Merge by field; comparison with keep mine, keep theirs, save mine as copy
+- [x] "B is editing" marker
+- [x] Offline: read-only cached copy, clear marking, "Duplicate to my projects"
+- [x] Unsaved work kept if access is removed or the host goes offline
+- [x] Reconnect with backoff, fetching only missed changes; full snapshot when needed
+- [x] Sleep and wake, Wi-Fi and IP changes, several network adapters
+- [x] Activity list
+- [x] Documents: Markdown editor, safe preview, links to requests; share one document
+- [x] Sharing both ways at once; three or more people
 
 **Tests:** merge cases, simultaneous edits, host restart, missed changes, edit after deletion, demotion during an edit, unsafe Markdown, three peers.
 **Try it:** edit the same field as A and B and resolve the conflict; quit A and watch B go offline and recover.

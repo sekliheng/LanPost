@@ -83,15 +83,21 @@ export function Checkbox({
   );
 }
 
+const modalSizes = {
+  small: 'top-[20%] w-105',
+  wide: 'top-[12%] w-130',
+  large: 'top-[8%] w-200 max-w-[94vw]',
+};
+
 export function Modal({
   title,
   onClose,
-  isWide = false,
+  size = 'small',
   children,
 }: {
   title: string;
   onClose: () => void;
-  isWide?: boolean;
+  size?: keyof typeof modalSizes;
   children: ReactNode;
 }) {
   return (
@@ -101,7 +107,7 @@ export function Modal({
         <Dialog.Content
           aria-describedby={undefined}
           className={`fixed left-1/2 z-50 -translate-x-1/2 rounded-lg border border-line bg-raised p-4 shadow-xl ${
-            isWide ? 'top-[12%] w-130' : 'top-[20%] w-105'
+            modalSizes[size]
           }`}
         >
           <Dialog.Title className="mb-3 text-sm font-semibold">{title}</Dialog.Title>

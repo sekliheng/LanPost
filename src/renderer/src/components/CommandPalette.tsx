@@ -1,9 +1,11 @@
 import { Command as Palette } from 'cmdk';
+import { FileText } from 'lucide-react';
 import { useState } from 'react';
 import type { Command } from '../../../shared/ipc.ts';
+import type { RequestRecord } from '../../../shared/records.ts';
 import { openRecord, runCommand, shortcutText, switchWorkspace } from '../lib/actions.ts';
 import { activeWorkspace, inOrder, useReady } from '../stores/data.ts';
-import { closeDialog } from '../stores/ui.ts';
+import { closeDialog, type OpenDialog } from '../stores/ui.ts';
 import { methodColor } from './ui.tsx';
 
 const MAX_REQUESTS = 50;
@@ -13,7 +15,7 @@ const commands: [Command, string][] = [
   ['new-project', 'New project'],
   ['new-workspace', 'New workspace'],
   ['send', 'Send request'],
-  ['save', 'Save request'],
+  ['save', 'Save'],
   ['close-tab', 'Close tab'],
   ['toggle-console', 'Show or hide console'],
   ['toggle-layout', 'Move response beside or below'],
@@ -42,6 +44,12 @@ export function CommandPalette() {
       return projects.has(projectId) && words.every((word) => text.includes(word));
     })
     .slice(0, MAX_REQUESTS);
+  const documents = [...ready.documents.values()]
+    .filter(({ projectId, workspaceId, name }) => {
+      const isHere = projectId === null ? workspaceId === current.id : projects.has(projectId);
+      return isHere && words.every((word) => name.toLowerCase().includes(word));
+    })
+    .slice(0, MAX_REQUESTS);
 
   const choose = (run: () => void) => () => {
     closeDialog();
@@ -60,7 +68,7 @@ export function CommandPalette() {
       <Palette.Input
         value={search}
         onValueChange={setSearch}
-        placeholder="Search requests and commands"
+        placeholder="Search requests, documents and commands"
         className="h-11 w-full border-b border-line bg-transparent px-4 text-sm outline-none"
       />
       <Palette.List className="max-h-96 overflow-y-auto p-1.5">
@@ -81,21 +89,29 @@ export function CommandPalette() {
         {requests.length > 0 && (
           <Palette.Group heading="Requests" className={groupStyle}>
             {requests.map((request) => (
-              <Palette.Item
+              <RequestItem
                 key={request.id}
-                value={request.id}
-                keywords={[request.name, request.method, request.url]}
+                request={request}
+                note={projects.get(request.projectId)?.name}
                 onSelect={choose(() => openRecord({ type: 'request', id: request.id }))}
+              />
+            ))}
+          </Palette.Group>
+        )}
+        {documents.length > 0 && (
+          <Palette.Group heading="Documents" className={groupStyle}>
+            {documents.map(({ id, name, projectId }) => (
+              <Palette.Item
+                key={id}
+                value={id}
+                keywords={[name]}
+                onSelect={choose(() => openRecord({ type: 'document', id }))}
                 className={itemStyle}
               >
-                <span
-                  className={`w-14 shrink-0 truncate text-xs font-semibold ${methodColor(request.method)}`}
-                >
-                  {request.method}
-                </span>
-                <span className="truncate">{request.name}</span>
+                <FileText size={14} aria-hidden className="shrink-0 text-muted" />
+                <span className="truncate">{name}</span>
                 <span className="min-w-0 flex-1 truncate text-right text-xs text-muted">
-                  {projects.get(request.projectId)?.name}
+                  {projects.get(projectId ?? '')?.name}
                 </span>
               </Palette.Item>
             ))}
@@ -116,6 +132,79 @@ export function CommandPalette() {
             ))}
           </Palette.Group>
         )}
+      </Palette.List>
+    </Palette.Dialog>
+  );
+}
+
+function RequestItem({
+  request: { id, name, method, url },
+  note,
+  onSelect,
+}: {
+  request: RequestRecord;
+  note: string | undefined;
+  onSelect: () => void;
+}) {
+  return (
+    <Palette.Item
+      value={id}
+      keywords={[name, method, url]}
+      onSelect={onSelect}
+      className={itemStyle}
+    >
+      <span className={`w-14 shrink-0 truncate text-xs font-semibold ${methodColor(method)}`}>
+        {method}
+      </span>
+      <span className="truncate">{name}</span>
+      <span className="min-w-0 flex-1 truncate text-right text-xs text-muted">{note}</span>
+    </Palette.Item>
+  );
+}
+
+/** Chooses a request of one project, to link to it. */
+export function RequestPicker({
+  projectId,
+  choose,
+}: Extract<OpenDialog, { kind: 'pick-request' }>) {
+  const all = useReady((s) => s.requests);
+  const [search, setSearch] = useState('');
+  const words = search.toLowerCase().split(/\s+/);
+  const requests = [...all.values()]
+    .filter(({ projectId: id, method, name, url }) => {
+      const text = `${method} ${name} ${url}`.toLowerCase();
+      return id === projectId && words.every((word) => text.includes(word));
+    })
+    .slice(0, MAX_REQUESTS);
+  return (
+    <Palette.Dialog
+      open
+      shouldFilter={false}
+      onOpenChange={(open) => !open && closeDialog()}
+      label="Link to request"
+      overlayClassName="fixed inset-0 z-40 bg-black/40"
+      contentClassName="fixed top-[15%] left-1/2 z-50 w-140 -translate-x-1/2 overflow-hidden rounded-lg border border-line bg-raised shadow-xl"
+    >
+      <Palette.Input
+        value={search}
+        onValueChange={setSearch}
+        placeholder="Search requests in this project"
+        className="h-11 w-full border-b border-line bg-transparent px-4 text-sm outline-none"
+      />
+      <Palette.List className="max-h-96 overflow-y-auto p-1.5">
+        <Palette.Empty className="p-4 text-center text-muted">No requests found.</Palette.Empty>
+        {requests.map((request) => (
+          <RequestItem
+            key={request.id}
+            request={request}
+            note={request.url}
+            onSelect={() => {
+              closeDialog();
+              // After the dialog has given the focus back.
+              setTimeout(() => choose(request));
+            }}
+          />
+        ))}
       </Palette.List>
     </Palette.Dialog>
   );

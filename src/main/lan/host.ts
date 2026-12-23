@@ -3,9 +3,12 @@ import https from 'node:https';
 import type { AddressInfo } from 'node:net';
 import type { TLSSocket } from 'node:tls';
 import { WebSocketServer, type WebSocket } from 'ws';
-import type { Invite, Person, Role } from '../../shared/lan.ts';
+import type { Invite, Person, Role, Viewing } from '../../shared/lan.ts';
 import type { RecordRef } from '../../shared/records.ts';
-import type { Identity, PeerService } from '../services/peers.ts';
+import type { ActivityService } from '../services/activity.ts';
+import type { EditService } from '../services/edits.ts';
+import { AppError } from '../services/errors.ts';
+import type { Identity, Offer, PeerService, Share } from '../services/peers.ts';
 import type { SharedProjects } from '../services/sharedProjects.ts';
 import { peerFingerprint } from './identity.ts';
 import { encodeInvite, newToken } from './inviteCode.ts';
@@ -23,13 +26,15 @@ import {
   type Hello,
   type Refusal,
 } from './protocol.ts';
-import { toWire } from './serialize.ts';
+import { editFromWire, toWire } from './serialize.ts';
 
 export const INVITE_MS = 10 * 60 * 1000;
 const HELLO_MS = 10_000;
 const HEARTBEAT_MS = 10_000;
 const MAX_CONNECTIONS = 100;
 const MAX_REQUESTS = 5;
+/** Edits from one person that are still to be applied. */
+const MAX_WAITING = 200;
 /** Items are grouped up to about this size, so that a large project arrives in steps. */
 const BATCH_BYTES = 512 * 1024;
 
@@ -54,12 +59,15 @@ interface Member {
   sent: Map<string, Map<string, Sent>>;
   /** The shares they were last told about. */
   shares: string;
-  viewing: { projectId: string; id: string } | null;
+  viewing: Viewing | null;
+  /** Edits are applied one after the other, in the order they arrived. */
+  work: Promise<void>;
+  waiting: number;
 }
 
 interface Waiting extends JoinRequest {
   socket: WebSocket;
-  accept: (projectIds: readonly string[]) => void;
+  accept: (roots: readonly Offer[]) => void;
 }
 
 export interface HostOptions {
@@ -67,6 +75,8 @@ export interface HostOptions {
   fingerprint: string;
   peers: PeerService;
   projects: SharedProjects;
+  edits: EditService;
+  activity: ActivityService;
   bindAddress: string;
   addresses: () => string[];
   /** Something shown to the user has changed. */
@@ -83,9 +93,9 @@ export class LanHost {
   readonly #waiting = new Map<string, Waiting>();
   readonly #invites = new Map<
     string,
-    { projectId: string; role: Role; expiresAt: number; isUsed: boolean }
+    { rootId: string; role: Role; expiresAt: number; isUsed: boolean }
   >();
-  #viewing: { projectId: string; id: string } | null = null;
+  #viewing: Viewing | null = null;
   #heartbeat: ReturnType<typeof setInterval> | undefined;
 
   constructor(options: HostOptions) {
@@ -164,11 +174,11 @@ export class LanHost {
   }
 
   /** The people following one of our projects, without ourselves. */
-  peopleIn(projectId: string): Person[] {
+  peopleIn(rootId: string): Person[] {
     const allowed = new Set(
       this.#options.peers
         .listShares()
-        .filter((s) => s.projectId === projectId)
+        .filter((s) => s.rootId === rootId)
         .map((s) => s.peerId),
     );
     return [...this.#members.values()]
@@ -176,29 +186,29 @@ export class LanHost {
       .map(({ id, viewing }) => ({
         deviceId: id,
         name: this.#options.peers.get(id)?.name ?? 'Unknown',
-        itemId: viewing?.projectId === projectId ? viewing.id : null,
+        ...openIn(viewing, rootId),
       }));
   }
 
   /** A code for one project that lets one person in without asking us. */
-  invite(projectId: string, role: Role, port: number): Invite {
+  invite(rootId: string, role: Role, port: number): Invite {
     const { peers, fingerprint, addresses } = this.#options;
-    peers.offer(projectId, role);
+    peers.offer(rootId, role);
     const token = newToken();
     const expiresAt = Date.now() + INVITE_MS;
     // Old ones are kept for a while, to say why a code no longer works.
     for (const [key, invite] of this.#invites) {
       if (invite.expiresAt < Date.now() - 6 * INVITE_MS) this.#invites.delete(key);
     }
-    this.#invites.set(hash(token), { projectId, role, expiresAt, isUsed: false });
+    this.#invites.set(hash(token), { rootId, role, expiresAt, isUsed: false });
     return { code: encodeInvite({ addresses: addresses(), port, fingerprint, token }), expiresAt };
   }
 
-  answer(requestId: string, projectIds: readonly string[] | null): void {
+  answer(requestId: string, roots: readonly Offer[] | null): void {
     const waiting = this.#waiting.get(requestId);
     if (!waiting) return;
     this.#waiting.delete(requestId);
-    if (projectIds) waiting.accept(projectIds);
+    if (roots) waiting.accept(roots);
     else this.#refuse(waiting.socket, 'declined');
     this.#options.onChange();
   }
@@ -206,9 +216,9 @@ export class LanHost {
   /** Call after shares changed. Takes effect at once. */
   sharesChanged(): void {
     const { peers } = this.#options;
-    const offered = new Set(peers.listOffers());
-    for (const [key, { projectId }] of this.#invites) {
-      if (!offered.has(projectId)) this.#invites.delete(key);
+    const offered = new Set(peers.listOffers().map((offer) => offer.rootId));
+    for (const [key, { rootId }] of this.#invites) {
+      if (!offered.has(rootId)) this.#invites.delete(key);
     }
     for (const member of [...this.#members.values()]) {
       if (peers.get(member.id)) this.#tellShares(member);
@@ -226,11 +236,11 @@ export class LanHost {
     const index = this.#cachedIndex();
     for (const member of this.#members.values()) {
       this.#tellShares(member);
-      for (const projectId of member.sent.keys()) this.#sync(member, projectId, index);
+      for (const rootId of member.sent.keys()) this.#sync(member, rootId, index);
     }
   }
 
-  setViewing(viewing: { projectId: string; id: string } | null): void {
+  setViewing(viewing: Viewing | null): void {
     this.#viewing = viewing;
     this.#tellPresence();
   }
@@ -278,16 +288,17 @@ export class LanHost {
     }
     if (join.how === 'code') {
       const invite = this.#invites.get(hash(join.token));
-      if (!invite || !peers.listOffers().includes(invite.projectId)) {
+      if (!invite || !peers.listOffers().some((offer) => offer.rootId === invite.rootId)) {
         return this.#refuse(socket, 'code_invalid');
       }
       if (invite.isUsed) return this.#refuse(socket, 'code_used');
       if (invite.expiresAt < Date.now()) return this.#refuse(socket, 'code_expired');
       invite.isUsed = true;
       peers.trust({ id: deviceId, name, fingerprint });
-      peers.share(invite.projectId, deviceId, invite.role);
-      const project = this.#options.projects.read({ type: 'project', id: invite.projectId });
-      notify(`${name} joined “${nameOf(project)}” with your invite code.`);
+      peers.share(invite.rootId, deviceId, invite.role);
+      const [root] = this.#options.projects.index(invite.rootId);
+      const shared = root ? nameOf(this.#options.projects.read(root)) : '';
+      notify(`${name} joined “${shared}” with your invite code.`);
       return this.#admit(socket, deviceId);
     }
     this.#ask(socket, { deviceId, name, fingerprint, address });
@@ -316,11 +327,11 @@ export class LanHost {
     }
     if (this.#waiting.size >= MAX_REQUESTS) return this.#refuse(socket, 'busy');
     const id = randomUUID();
-    const accept = (projectIds: readonly string[]) => {
+    const accept = (roots: readonly Offer[]) => {
       peers.trust({ id: deviceId, name, fingerprint });
-      const offered = new Set(peers.listOffers());
-      for (const projectId of projectIds) {
-        if (offered.has(projectId)) peers.share(projectId, deviceId, 'viewer');
+      const offered = new Set(peers.listOffers().map((offer) => offer.rootId));
+      for (const { rootId, role } of roots) {
+        if (offered.has(rootId)) peers.share(rootId, deviceId, role);
       }
       this.#admit(socket, deviceId);
     };
@@ -334,7 +345,10 @@ export class LanHost {
 
   #admit(socket: WebSocket, peerId: string): void {
     this.#members.get(peerId)?.socket.terminate();
-    const member: Member = { id: peerId, socket, sent: new Map(), shares: '', viewing: null };
+    const member: Member = {
+      ...{ id: peerId, socket, sent: new Map(), shares: '', viewing: null },
+      ...{ work: Promise.resolve(), waiting: 0 },
+    };
     this.#members.set(peerId, member);
     const limit = new RateLimit(200, 20);
     socket.on('message', (data, isBinary) => {
@@ -360,66 +374,109 @@ export class LanHost {
   }
 
   #receive(member: Member, message: FromPeer): void {
-    const role = 'projectId' in message ? this.#roleOf(member, message.projectId) : undefined;
+    const share = 'rootId' in message ? this.#shareOf(member, message.rootId) : undefined;
     switch (message.type) {
       case 'subscribe': {
-        if (!role) return;
+        if (!share) return;
         const known = message.known.map(([type, id, stamp]) => [id, { type, stamp }] as const);
-        member.sent.set(message.projectId, new Map(known));
-        this.#sync(member, message.projectId, this.#cachedIndex());
+        member.sent.set(message.rootId, new Map(known));
+        this.#sync(member, message.rootId, this.#cachedIndex());
         this.#tellPresence();
         return;
       }
       case 'viewing': {
         const { item } = message;
-        const isAllowed = item && this.#roleOf(member, item.projectId);
-        member.viewing = isAllowed ? { projectId: item.projectId, id: item.id } : null;
+        member.viewing = item && this.#shareOf(member, item.rootId) ? item : null;
         this.#membersChanged();
         return;
       }
       case 'leave':
-        this.#options.peers.unshare(message.projectId, member.id);
+        this.#options.peers.unshare(message.rootId, member.id);
         this.sharesChanged();
         return;
+      case 'activity': {
+        const entries = share
+          ? this.#options.activity.list(message.rootId, share.since, (id) => this.#personName(id))
+          : [];
+        this.#send(member.socket, { type: 'activity', askId: message.askId, entries });
+        return;
+      }
       case 'edit':
-        // The role is checked here, whatever the other app allows its user to do.
-        this.#send(member.socket, {
-          type: 'rejected',
-          editId: message.editId,
-          message: role
-            ? 'You can view this project, but not change it.'
-            : 'This project is not shared with you.',
-        });
+        if (member.waiting >= MAX_WAITING) throw new Error('Too many edits at once');
+        member.waiting += 1;
+        member.work = member.work
+          .then(() => this.#edit(member, message))
+          .catch((error: unknown) => {
+            console.error('A LAN edit failed', error);
+            member.socket.terminate();
+          })
+          .finally(() => (member.waiting -= 1));
     }
   }
 
-  #roleOf(member: Member, projectId: string): Role | undefined {
-    return this.#options.peers
-      .listShares()
-      .find((share) => share.peerId === member.id && share.projectId === projectId)?.role;
+  /** Makes a change that someone asked for, if they may. The answer always tells how it went. */
+  async #edit(
+    member: Member,
+    { editId, rootId, edit }: Extract<FromPeer, { type: 'edit' }>,
+  ): Promise<void> {
+    const { edits, projects, peers } = this.#options;
+    try {
+      // The role is checked here, whatever the other app allows its user to do. It is read again
+      // for each edit, because it can change while others are waiting.
+      const share = this.#members.get(member.id) === member && this.#shareOf(member, rootId);
+      if (!share) throw new AppError('not_allowed', 'This is not shared with you.');
+      if (share.role !== 'editor') {
+        throw new AppError('not_allowed', 'You can view this, but not change it.');
+      }
+      const own = editFromWire(edit, {
+        ...{ senderId: member.id, ownId: peers.deviceId },
+        privateIds: () => projects.privateIds(rootId),
+      });
+      const result = await edits.apply(own, { deviceId: member.id }, rootId);
+      // First what changed, so that they have it when they hear that it worked.
+      this.recordsChanged();
+      this.#send(member.socket, { type: 'done', editId, result });
+    } catch (error) {
+      const isExpected = error instanceof AppError;
+      if (!isExpected) console.error('A LAN edit failed', error);
+      this.recordsChanged();
+      this.#send(member.socket, {
+        ...{ type: 'rejected', editId, code: isExpected ? error.code : 'internal' },
+        message: isExpected ? error.message : 'The owner’s app could not make this change.',
+      });
+    }
+  }
+
+  #shareOf(member: Member, rootId: string): Share | undefined {
+    return this.#options.peers.sharesOf(member.id).roots.find((share) => share.rootId === rootId);
+  }
+
+  #personName(deviceId: string): string | null {
+    const self = this.#self();
+    return deviceId === self.deviceId
+      ? self.name
+      : (this.#options.peers.get(deviceId)?.name ?? null);
   }
 
   #tellShares(member: Member): void {
-    const projects = this.#options.peers
-      .listShares()
-      .filter((share) => share.peerId === member.id)
-      .map(({ projectId, role }) => ({ id: projectId, role }));
-    const text = JSON.stringify(projects);
+    const shares = this.#options.peers.sharesOf(member.id);
+    const roots = shares.roots.map(({ rootId, type, role }) => ({ id: rootId, type, role }));
+    const text = JSON.stringify([roots, shares.covered]);
     if (text === member.shares) return;
     member.shares = text;
-    for (const projectId of member.sent.keys()) {
-      if (!projects.some((project) => project.id === projectId)) member.sent.delete(projectId);
+    for (const rootId of member.sent.keys()) {
+      if (!roots.some(({ id }) => id === rootId)) member.sent.delete(rootId);
     }
-    if (!projects.some(({ id }) => id === member.viewing?.projectId)) member.viewing = null;
-    this.#send(member.socket, { type: 'shares', projects });
+    if (!roots.some(({ id }) => id === member.viewing?.rootId)) member.viewing = null;
+    this.#send(member.socket, { type: 'shares', roots, covered: shares.covered });
   }
 
   /** Several people often follow the same project. */
   #cachedIndex() {
     const cache = new Map<string, ReturnType<SharedProjects['index']>>();
-    return (projectId: string) => {
-      const entries = cache.get(projectId) ?? this.#options.projects.index(projectId);
-      cache.set(projectId, entries);
+    return (rootId: string) => {
+      const entries = cache.get(rootId) ?? this.#options.projects.index(rootId);
+      cache.set(rootId, entries);
       return entries;
     };
   }
@@ -427,25 +484,25 @@ export class LanHost {
   /** Compares what someone has with what there is, and sends the difference. */
   #sync(
     member: Member,
-    projectId: string,
-    index: (projectId: string) => ReturnType<SharedProjects['index']>,
+    rootId: string,
+    index: (rootId: string) => ReturnType<SharedProjects['index']>,
   ): void {
-    const sent = member.sent.get(projectId);
+    const sent = member.sent.get(rootId);
     if (!sent) return;
-    const entries = index(projectId);
+    const entries = index(rootId);
     let items: string[] = [];
     let bytes = 0;
     const flush = (removed: RecordRef[] = []) => {
       if (items.length === 0 && removed.length === 0) return;
       // The items are text already, so that large ones are not converted twice.
-      const head = JSON.stringify({ type: 'changes', projectId, removed }).slice(0, -1);
+      const head = JSON.stringify({ type: 'changes', rootId, removed }).slice(0, -1);
       member.socket.send(`${head},"items":[${items.join(',')}]}`);
       items = [];
       bytes = 0;
     };
     for (const { type, id, stamp } of entries) {
       if (sent.get(id)?.stamp === stamp) continue;
-      const item = toWire(this.#options.projects.read({ type, id }));
+      const item = toWire(this.#options.projects.read({ type, id }, rootId));
       if (item.type === 'example' && sent.get(item.record.requestId)?.isOmitted) continue;
       const text = JSON.stringify(item);
       sent.set(id, { type, stamp });
@@ -477,18 +534,18 @@ export class LanHost {
     const { deviceId, name } = this.#self();
     const people = new Map<string, Person[]>();
     for (const member of this.#members.values()) {
-      for (const projectId of member.sent.keys()) {
-        const itemId = this.#viewing?.projectId === projectId ? this.#viewing.id : null;
-        const list = people.get(projectId) ?? [
-          { deviceId, name, itemId },
-          ...this.peopleIn(projectId),
+      for (const rootId of member.sent.keys()) {
+        const list = people.get(rootId) ?? [
+          { deviceId, name, ...openIn(this.#viewing, rootId) },
+          ...this.peopleIn(rootId),
         ];
-        people.set(projectId, list);
-        this.#send(member.socket, { type: 'presence', projectId, people: list });
+        people.set(rootId, list);
+        this.#send(member.socket, { type: 'presence', rootId, people: list });
       }
     }
   }
 
+  /** Drops connections that do not answer any more. */
   #checkConnections(): void {
     for (const socket of this.#sockets.clients) {
       if (silent.has(socket)) {
@@ -516,6 +573,12 @@ export class LanHost {
     if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(message));
   }
 }
+
+/** What of a root someone has open. A document can be shared alone and with its project. */
+const openIn = (viewing: Viewing | null, rootId: string): Pick<Person, 'itemId' | 'isEditing'> =>
+  viewing && (viewing.rootId === rootId || viewing.id === rootId)
+    ? { itemId: viewing.id, isEditing: viewing.isEditing }
+    : { itemId: null, isEditing: false };
 
 /** Sockets that have not answered the last ping yet. */
 const silent = new WeakSet<WebSocket>();

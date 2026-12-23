@@ -10,6 +10,7 @@ import {
   openPage,
   renameItem,
 } from '../lib/actions.ts';
+import { canEdit } from '../lib/sharing.ts';
 import { activeWorkspace, inOrder, useReady } from '../stores/data.ts';
 import { useTabs } from '../stores/tabs.ts';
 import { Button, IconButton, Menu, RightClickMenu, type MenuEntry } from './ui.tsx';
@@ -18,6 +19,7 @@ export function EnvironmentSidebar() {
   const workspaceId = useReady((s) => activeWorkspace(s).id);
   const projects = useReady((s) => s.projects);
   const environments = useReady((s) => s.environments);
+  const ready = useReady((s) => s);
   const active = useTabs((s) => s.tabs.find((t) => t.id === s.activeTabId));
   const shown = inOrder([...projects.values()].filter((p) => p.workspaceId === workspaceId));
   return (
@@ -32,13 +34,13 @@ export function EnvironmentSidebar() {
             onOpen={() => openPage('globals')}
           />
         </ul>
-        {shown.map(({ id, name, hostPeerId }) => {
+        {shown.map(({ id, name }) => {
           const list = inOrder([...environments.values()].filter((e) => e.projectId === id));
           return (
             <section key={id} aria-label={name} className="mt-3">
               <div className="flex items-center justify-between pr-1">
                 <h3 className="min-w-0 truncate px-2 text-xs text-muted">{name}</h3>
-                {hostPeerId === null && (
+                {canEdit(id, ready) && (
                   <IconButton
                     label={`New environment in ${name}`}
                     onClick={() => createEnvironment(id)}
@@ -58,7 +60,7 @@ export function EnvironmentSidebar() {
                   <EnvironmentItem
                     key={environment.id}
                     environment={environment}
-                    isReadOnly={hostPeerId !== null}
+                    isReadOnly={!canEdit(id, ready)}
                     isActive={active?.recordId === environment.id}
                   />
                 ))}

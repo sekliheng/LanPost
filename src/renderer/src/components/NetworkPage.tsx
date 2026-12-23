@@ -1,10 +1,10 @@
 import { AlertTriangle } from 'lucide-react';
 import { useState } from 'react';
 import { APP_NAME } from '../../../shared/app.ts';
-import type { LanPeer } from '../../../shared/lan.ts';
+import type { LanPeer, Role } from '../../../shared/lan.ts';
 import { attempt, openShare, updateSettings } from '../lib/actions.ts';
 import { api, unwrap } from '../lib/api.ts';
-import { describePeer } from '../lib/sharing.ts';
+import { describePeer, nameOfRoot } from '../lib/sharing.ts';
 import { activeWorkspace, getReady, useReady } from '../stores/data.ts';
 import { notify, openDialog } from '../stores/ui.ts';
 import { Fingerprint } from './LanDialogs.tsx';
@@ -217,26 +217,26 @@ function Join() {
 
 function Shared() {
   const shares = useReady((s) => s.lan.shares);
-  const projects = useReady((s) => s.projects);
+  const ready = useReady((s) => s);
   return (
-    <Section id="shared" title="Projects you share">
+    <Section id="shared" title="What you share">
       {shares.length === 0 && (
         <p className="text-muted">
-          None. Right-click a project and choose “Share on local network…”.
+          None. Right-click a project or document and choose “Share on local network…”.
         </p>
       )}
       <ul className="max-w-lg">
-        {shares.map(({ projectId, people }) => (
-          <li key={projectId} className="flex h-9 items-center gap-2">
+        {shares.map(({ rootId, people }) => (
+          <li key={rootId} className="flex h-9 items-center gap-2">
             <span className="min-w-0 flex-1 truncate">
-              {projects.get(projectId)?.name}{' '}
+              {nameOfRoot(rootId, ready)}{' '}
               <span className="text-xs text-muted">
                 {people.length === 1 ? '1 person' : `${people.length} people`}
               </span>
             </span>
             <Button
-              aria-label={`Manage ${projects.get(projectId)?.name}`}
-              onClick={() => openShare(projectId)}
+              aria-label={`Manage ${nameOfRoot(rootId, ready)}`}
+              onClick={() => openShare(rootId)}
             >
               Manage…
             </Button>
@@ -266,13 +266,20 @@ function People() {
 }
 
 function PeerItem({ peer }: { peer: LanPeer }) {
-  const { lan, projects } = useReady((s) => s);
+  const ready = useReady((s) => s);
+  const { lan, projects, documents } = ready;
   const names = (ids: readonly string[]) =>
-    ids.map((id) => `“${projects.get(id)?.name}”`).join(', ');
-  const given = lan.shares
-    .filter(({ people }) => people.some(({ peerId }) => peerId === peer.id))
-    .map(({ projectId }) => projectId);
-  const received = [...projects.values()]
+    ids.map((id) => `“${nameOfRoot(id, ready)}”`).join(', ');
+  const givenAs = (role: Role) =>
+    lan.shares
+      .filter(({ people }) => people.some((p) => p.peerId === peer.id && p.role === role))
+      .map(({ rootId }) => rootId);
+  const [viewed, edited] = [givenAs('viewer'), givenAs('editor')];
+  const given = [
+    ...(viewed.length > 0 ? [`Can view ${names(viewed)}`] : []),
+    ...(edited.length > 0 ? [`Can edit ${names(edited)}`] : []),
+  ];
+  const received = [...projects.values(), ...documents.values()]
     .filter(({ hostPeerId }) => hostPeerId === peer.id)
     .map(({ id }) => id);
   const { link } = peer;
@@ -282,7 +289,7 @@ function PeerItem({ peer }: { peer: LanPeer }) {
     openDialog({
       kind: 'confirm',
       title: `Remove ${peer.name}?`,
-      message: `${peer.name} loses access to your projects at once, and what they share with you is removed from this computer. To share again, you have to pair again.`,
+      message: `${peer.name} loses access to what you share at once, and what they share with you is removed from this computer. To share again, you have to pair again.`,
       confirm: 'Remove',
       run: () => attempt(() => unwrap(api.forgetPeer({ peerId: peer.id }))),
     });
@@ -294,7 +301,7 @@ function PeerItem({ peer }: { peer: LanPeer }) {
             {peer.name} <span className="font-normal text-muted">{describePeer(peer)}</span>
           </p>
           <p className="text-xs text-muted">
-            {given.length > 0 ? `Can view ${names(given)}` : 'Cannot see any of your projects'}
+            {given.length > 0 ? given.join('. ') : 'Cannot see anything of yours'}
             {received.length > 0 && `. Shares ${names(received)} with you`}
           </p>
         </div>

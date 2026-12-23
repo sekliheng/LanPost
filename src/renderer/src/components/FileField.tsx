@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import type { FileRef } from '../../../shared/requests.ts';
 import { attempt } from '../lib/actions.ts';
 import { api, unwrap } from '../lib/api.ts';
-import { useIsSharedItem } from '../lib/sharing.ts';
+import { useItemAccess } from '../lib/sharing.ts';
 import { Button } from './ui.tsx';
 
 /** Shows a chosen file by name. Only main knows where it is. */
@@ -17,7 +17,9 @@ export function FileField({
 }) {
   const [isKnown, setKnown] = useState(true);
   const fileId = file?.fileId;
-  const isShared = useIsSharedItem();
+  const isShared = useItemAccess() !== 'own';
+  /** What this user picked for a field of someone else. Others keep seeing the first name. */
+  const [ownName, setOwnName] = useState<string>();
 
   useEffect(() => {
     if (!fileId) return;
@@ -40,6 +42,7 @@ export function FileField({
       if (!chosen) return;
       setKnown(true);
       if (chosen.fileId !== fileId) onChange(chosen);
+      else setOwnName(chosen.fileName);
     });
 
   return (
@@ -52,6 +55,9 @@ export function FileField({
         {file ? 'Change' : 'Choose file'}
       </Button>
       {file && <span className="min-w-0 truncate select-text">{file.fileName}</span>}
+      {file && ownName && ownName !== file.fileName && (
+        <span className="min-w-0 truncate text-xs text-muted">using {ownName} here</span>
+      )}
       {file && !isKnown && (
         <span className="shrink-0 text-xs text-danger">Not found on this computer</span>
       )}

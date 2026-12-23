@@ -1,21 +1,24 @@
 import { z } from 'zod';
-import { authSchema, oauth2Schema, oauthStatusSchema } from './auth.ts';
+import { activitySchema } from './activity.ts';
+import { oauth2Schema, oauthStatusSchema } from './auth.ts';
 import { cookieKeySchema, cookieSchema } from './cookies.ts';
+import { editSchema } from './edits.ts';
 import { sendResultSchema } from './http.ts';
-import { deviceNameSchema, inviteSchema, lanStateSchema } from './lan.ts';
+import {
+  deviceNameSchema,
+  inviteSchema,
+  lanStateSchema,
+  roleSchema,
+  viewingSchema,
+} from './lan.ts';
 import { historyDetailSchema, historyEntrySchema } from './history.ts';
 import {
-  environmentSchema,
-  exampleSchema,
-  folderSchema,
   librarySchema,
   localVariableSchema,
   projectSchema,
   recordChangeSchema,
   recordNameSchema,
   recordRefSchema,
-  requestSchema,
-  variableKeySchema,
   variableSchema,
   workspaceSchema,
 } from './records.ts';
@@ -27,10 +30,10 @@ const nothing = z.undefined();
 const noAnswer = z.void();
 const byId = z.strictObject({ id: z.uuid() });
 const byWorkspace = z.strictObject({ workspaceId: z.uuid() });
-const byProject = z.strictObject({ projectId: z.uuid() });
+const byRoot = z.strictObject({ rootId: z.uuid() });
 const byPeer = z.strictObject({ peerId: z.uuid() });
-const byProjectAndPeer = z.strictObject({ projectId: z.uuid(), peerId: z.uuid() });
-const place = { projectId: z.uuid(), folderId: z.uuid().nullable() };
+const withRole = z.strictObject({ rootId: z.uuid(), role: roleSchema });
+const byRootAndPeer = z.strictObject({ rootId: z.uuid(), peerId: z.uuid() });
 
 const oauthInput = { auth: oauth2Schema, projectId: z.uuid().nullable() };
 
@@ -41,6 +44,12 @@ export const foundSecretSchema = z.object({
   places: z.array(z.string()),
 });
 export type FoundSecret = z.infer<typeof foundSecretSchema>;
+
+/** The only kind of address that a document can open. */
+export const webLinkSchema = z
+  .url({ protocol: /^https?$/ })
+  .max(4_000)
+  .transform((url) => new URL(url).href);
 
 export const appInfoSchema = z.object({
   version: z.string(),
@@ -77,30 +86,8 @@ export const ipcContract = {
     input: z.strictObject({ workspaceId: z.uuid(), name: recordNameSchema }),
     output: projectSchema,
   },
-  'folders:create': {
-    input: z.strictObject({
-      projectId: z.uuid(),
-      parentId: z.uuid().nullable(),
-      name: recordNameSchema,
-    }),
-    output: folderSchema,
-  },
-  'requests:create': {
-    input: z.strictObject({ ...place, name: recordNameSchema, content: requestContentSchema }),
-    output: requestSchema,
-  },
-  'requests:update': {
-    input: z.strictObject({ id: z.uuid(), changes: requestContentSchema.partial().strict() }),
-    output: requestSchema,
-  },
-  /** Projects and folders can set the auth of what is inside them. */
-  'auth:update': {
-    input: z.strictObject({
-      item: z.strictObject({ type: z.enum(['project', 'folder']), id: z.uuid() }),
-      auth: authSchema,
-    }),
-    output: noAnswer,
-  },
+  /** Any change inside a project, ours or one that others share with us. */
+  'library:edit': { input: editSchema, output: z.array(recordRefSchema) },
   /** Encrypts what was typed in a password field, under an ID the caller made. */
   'secrets:set': {
     input: z.strictObject({ secretId: z.uuid(), value: z.string().max(100_000) }),
@@ -115,33 +102,6 @@ export const ipcContract = {
   /** Which of these passwords and tokens this computer has. */
   'secrets:known': { input: z.array(z.uuid()).max(100), output: z.array(z.uuid()) },
 
-  'environments:create': {
-    input: z.strictObject({ projectId: z.uuid(), name: recordNameSchema }),
-    output: environmentSchema,
-  },
-  'variables:create': {
-    input: z.strictObject({
-      projectId: z.uuid().nullable(),
-      environmentId: z.uuid().nullable(),
-      key: variableKeySchema,
-      value: variableSchema.shape.value,
-      /** Then the value is only kept on this computer, encrypted. */
-      isSecret: z.boolean(),
-    }),
-    output: variableSchema,
-  },
-  'variables:update': {
-    input: z.strictObject({
-      id: z.uuid(),
-      changes: variableSchema.pick({ key: true, value: true, enabled: true }).partial().strict(),
-    }),
-    output: variableSchema,
-  },
-  /** Moves the value into or out of encrypted storage. */
-  'variables:setSecret': {
-    input: z.strictObject({ id: z.uuid(), isSecret: z.boolean() }),
-    output: noAnswer,
-  },
   /** Null removes this computer's own value. */
   'variables:setLocal': {
     input: z.strictObject({ id: z.uuid(), value: variableSchema.shape.value.nullable() }),
@@ -157,27 +117,9 @@ export const ipcContract = {
       request: requestContentSchema,
       responseId: z.uuid(),
     }),
-    output: exampleSchema,
+    output: z.array(recordRefSchema),
   },
   'examples:body': { input: byId, output: z.instanceof(Uint8Array) },
-
-  'tree:rename': {
-    input: z.strictObject({ item: recordRefSchema, name: recordNameSchema }),
-    output: noAnswer,
-  },
-  'tree:duplicate': { input: recordRefSchema, output: recordRefSchema },
-  'tree:delete': { input: recordRefSchema, output: z.array(recordRefSchema) },
-  'tree:restore': { input: z.array(recordRefSchema), output: noAnswer },
-  'tree:move': {
-    input: z.strictObject({
-      item: recordRefSchema,
-      /** Null puts a project at the top level. */
-      parent: recordRefSchema.nullable(),
-      /** The sibling that will follow the item, or null to put it last. */
-      beforeId: z.uuid().nullable(),
-    }),
-    output: noAnswer,
-  },
 
   'tabs:get': { input: byWorkspace, output: savedTabsSchema },
   'tabs:save': {
@@ -243,20 +185,24 @@ export const ipcContract = {
     output: noAnswer,
   },
 
+  /** Opens a web address in the user's browser. */
+  'links:open': { input: z.strictObject({ url: webLinkSchema }), output: noAnswer },
+
   'lan:get': { input: nothing, output: lanStateSchema },
   'lan:setName': { input: z.strictObject({ name: deviceNameSchema }), output: noAnswer },
   /** Makes a new key. Everyone has to pair with this device again. */
   'lan:resetIdentity': { input: nothing, output: noAnswer },
-  /** Suggests a project to people who ask to join. */
-  'lan:offer': { input: byProject, output: noAnswer },
-  'lan:invite': { input: byProject, output: inviteSchema },
-  'lan:stopSharing': { input: byProject, output: noAnswer },
-  'lan:grant': { input: byProjectAndPeer, output: noAnswer },
-  'lan:revoke': { input: byProjectAndPeer, output: noAnswer },
+  /** Suggests a project or document to people who ask to join. */
+  'lan:offer': { input: withRole, output: noAnswer },
+  'lan:invite': { input: withRole, output: inviteSchema },
+  'lan:stopSharing': { input: byRoot, output: noAnswer },
+  /** Also changes the role of someone who has access already. */
+  'lan:grant': { input: byRootAndPeer.extend({ role: roleSchema }), output: noAnswer },
+  'lan:revoke': { input: byRootAndPeer, output: noAnswer },
   'lan:forgetPeer': { input: byPeer, output: noAnswer },
   /** Null declines. */
   'lan:answer': {
-    input: z.strictObject({ requestId: z.uuid(), projectIds: z.array(z.uuid()).nullable() }),
+    input: z.strictObject({ requestId: z.uuid(), roots: z.array(withRole).nullable() }),
     output: noAnswer,
   },
   /** How it goes on is told by `lan` events. */
@@ -274,15 +220,15 @@ export const ipcContract = {
   'lan:confirmJoin': { input: nothing, output: noAnswer },
   'lan:cancelJoin': { input: nothing, output: noAnswer },
   'lan:reconnect': { input: byPeer, output: noAnswer },
-  'lan:leave': { input: byProject, output: noAnswer },
+  'lan:leave': { input: byRoot, output: noAnswer },
   'lan:viewing': {
-    input: z.strictObject({
-      item: z.strictObject({ projectId: z.uuid(), id: z.uuid() }).nullable(),
-    }),
+    input: z.strictObject({ item: viewingSchema.nullable() }),
     output: noAnswer,
   },
-  /** Likely secrets in a project that sharing would send. */
-  'lan:findSecrets': { input: byProject, output: z.array(foundSecretSchema) },
+  /** Who changed what. Asks the owner if it is not ours. */
+  'lan:activity': { input: byRoot, output: activitySchema },
+  /** Likely secrets in what sharing would send. */
+  'lan:findSecrets': { input: byRoot, output: z.array(foundSecretSchema) },
 
   'history:list': {
     input: z.strictObject({ workspaceId: z.uuid(), search: z.string().max(500) }),
@@ -306,7 +252,14 @@ export type IpcMethod = keyof IpcContract;
 export type IpcInput<M extends IpcMethod> = z.input<IpcContract[M]['input']>;
 export type IpcOutput<M extends IpcMethod> = z.output<IpcContract[M]['output']>;
 
-export const errorCodeSchema = z.enum(['invalid_input', 'not_found', 'not_allowed', 'internal']);
+export const errorCodeSchema = z.enum([
+  'invalid_input',
+  'not_found',
+  'not_allowed',
+  /** Someone else changed the same field first. */
+  'conflict',
+  'internal',
+]);
 export type ErrorCode = z.infer<typeof errorCodeSchema>;
 
 export type IpcResult<T> =

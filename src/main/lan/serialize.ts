@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
+import type { Edit } from '../../shared/edits.ts';
 import { isOnlyReferences, type Auth, type SecretText } from '../../shared/auth.ts';
-import type { RecordMeta } from '../../shared/records.ts';
+import type { HeaderList, RecordMeta } from '../../shared/records.ts';
+import { emptyRequest } from '../../shared/requests.ts';
 import type { Body, FileRef, FormRow, RequestContent, Row } from '../../shared/requests.ts';
 import type { SharedItem, WireItem } from './protocol.ts';
 
@@ -25,6 +27,11 @@ export function toWire(item: SharedItem): WireItem {
       const fields = { name, position, projectId, folderId, ...contentOf(item.record) };
       return { type: 'request', record: { ...metaOf(item.record), ...fields } };
     }
+    case 'document': {
+      const { name, position, projectId, content } = item.record;
+      const fields = { name, position, projectId, content };
+      return { type: 'document', record: { ...metaOf(item.record), ...fields } };
+    }
     case 'environment': {
       const { name, position, projectId } = item.record;
       return { type: 'environment', record: { ...metaOf(item.record), name, position, projectId } };
@@ -40,10 +47,7 @@ export function toWire(item: SharedItem): WireItem {
     }
     case 'example': {
       const { name, position, requestId, request, status, statusText } = item.record;
-      const headers = item.record.headers.map(([key, value]): [string, string] => [
-        key,
-        key.toLowerCase() === 'set-cookie' ? 'not shared' : value,
-      ]);
+      const headers = withoutCookies(item.record.headers);
       const fields = { name, position, requestId, status, statusText, headers };
       const record = { ...metaOf(item.record), ...fields, request: contentOf(request) };
       return { type: 'example', record, body: Buffer.from(item.body).toString('base64') };
@@ -141,53 +145,135 @@ function authOf(auth: Auth): Auth {
   }
 }
 
+const withoutCookies = (headers: HeaderList): HeaderList =>
+  headers.map(([key, value]) => [key, key.toLowerCase() === 'set-cookie' ? 'not shared' : value]);
+
+/** The same for a change that we ask the owner of a project to make. */
+export function editToWire(edit: Edit): Edit {
+  switch (edit.kind) {
+    case 'createRequest':
+      return { ...edit, content: contentOf(edit.content) };
+    case 'createExample':
+      return {
+        ...edit,
+        request: contentOf(edit.request),
+        headers: withoutCookies(edit.headers),
+      };
+    case 'updateRequest': {
+      const clean = contentOf({ ...emptyRequest(), ...edit.changes } as RequestContent);
+      const sent = Object.entries(clean).filter(([field]) => field in edit.changes);
+      return { ...edit, changes: Object.fromEntries(sent) };
+    }
+    case 'updateAuth':
+      return { ...edit, auth: authOf(edit.auth) };
+    case 'createVariable':
+      return { ...edit, value: edit.isSecret ? '' : edit.value };
+    default:
+      return edit;
+  }
+}
+
 /**
- * Turns IDs of secrets and files into ones that only this sender's items can have. Without this,
- * someone who knows the ID of our password, because we once shared a request with them, could
- * send us a request that passes the password on to their own server.
+ * The ID that something of the sender gets here. Without this, someone who knows the ID of our
+ * password, because we once shared a request with them, could send us a request that passes the
+ * password on to their own server.
  */
-export function fromWire(item: WireItem, senderId: string): SharedItem {
-  const own = (id: string): string => {
-    const hex = createHash('sha256').update(`${senderId}/${id}`).digest('hex');
-    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
-  };
+export function foreignId(senderId: string, id: string): string {
+  const hex = createHash('sha256').update(`${senderId}/${id}`).digest('hex');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
+
+/** Replaces the IDs of secrets and files. */
+function replaceIds(own: (id: string) => string) {
   const secret = ({ text, secretId }: SecretText): SecretText => ({
     text,
     secretId: secretId && own(secretId),
   });
   const file = (ref: FileRef | null) => ref && { ...ref, fileId: own(ref.fileId) };
-  const ownAuth = (auth: Auth): Auth => {
-    if (auth.type === 'basic') return { ...auth, password: secret(auth.password) };
-    if (auth.type === 'bearer') return { ...auth, token: secret(auth.token) };
-    if (auth.type === 'apikey') return { ...auth, value: secret(auth.value) };
-    if (auth.type === 'oauth2') return { ...auth, clientSecret: secret(auth.clientSecret) };
-    return auth;
+  const auth = (source: Auth): Auth => {
+    if (source.type === 'basic') return { ...source, password: secret(source.password) };
+    if (source.type === 'bearer') return { ...source, token: secret(source.token) };
+    if (source.type === 'apikey') return { ...source, value: secret(source.value) };
+    if (source.type === 'oauth2') return { ...source, clientSecret: secret(source.clientSecret) };
+    return source;
   };
-  const ownBody = (body: Body): Body => {
-    if (body.type === 'binary') return { ...body, file: file(body.file) };
-    if (body.type !== 'form-data') return body;
-    return { ...body, rows: body.rows.map((row) => ({ ...row, file: file(row.file) })) };
+  const body = (source: Body): Body => {
+    if (source.type === 'binary') return { ...source, file: file(source.file) };
+    if (source.type !== 'form-data') return source;
+    return { ...source, rows: source.rows.map((row) => ({ ...row, file: file(row.file) })) };
   };
-  const ownContent = <T extends RequestContent>(request: T): T => ({
+  const content = <T extends RequestContent>(request: T): T => ({
     ...request,
-    auth: ownAuth(request.auth),
-    body: ownBody(request.body),
+    auth: auth(request.auth),
+    body: body(request.body),
   });
+  return { auth, body, content };
+}
+
+/** Replaces the IDs in a change, and tells `own` about each one. */
+export function replaceEditIds(edit: Edit, own: (id: string) => string): Edit {
+  const { auth, body, content } = replaceIds(own);
+  switch (edit.kind) {
+    case 'createRequest':
+      return { ...edit, content: content(edit.content) };
+    case 'createExample':
+      return { ...edit, request: content(edit.request) };
+    case 'updateRequest': {
+      const { changes } = edit;
+      return {
+        ...edit,
+        changes: {
+          ...changes,
+          ...(changes.auth && { auth: auth(changes.auth) }),
+          ...(changes.body && { body: body(changes.body) }),
+        },
+      };
+    }
+    case 'updateAuth':
+      return { ...edit, auth: auth(edit.auth) };
+    default:
+      return edit;
+  }
+}
+
+/** What the owner of a project sent, with IDs that only this sender's items can have. */
+export function fromWire(item: WireItem, senderId: string): SharedItem {
+  const { auth, content } = replaceIds((id) => foreignId(senderId, id));
   const deletedAt = null;
   switch (item.type) {
     case 'project':
-      return { ...item, record: { ...item.record, auth: ownAuth(item.record.auth), deletedAt } };
+      return { ...item, record: { ...item.record, auth: auth(item.record.auth), deletedAt } };
     case 'folder':
-      return { ...item, record: { ...item.record, auth: ownAuth(item.record.auth), deletedAt } };
+      return { ...item, record: { ...item.record, auth: auth(item.record.auth), deletedAt } };
     case 'request':
-      return { ...item, record: { ...ownContent(item.record), deletedAt } };
+      return { ...item, record: { ...content(item.record), deletedAt } };
+    case 'document': {
+      const record = { ...item.record, hostPeerId: null, workspaceId: null, deletedAt };
+      return { ...item, record };
+    }
     case 'environment':
       return { ...item, record: { ...item.record, deletedAt } };
     case 'variable':
       return { ...item, record: { ...item.record, deletedAt } };
     case 'example': {
-      const record = { ...item.record, request: ownContent(item.record.request), deletedAt };
+      const record = { ...item.record, request: content(item.record.request), deletedAt };
       return { type: 'example', record, body: Buffer.from(item.body, 'base64') };
     }
   }
+}
+
+/** A change from someone else. The IDs we once sent them for this project are turned back. */
+export function editFromWire(
+  edit: Edit,
+  {
+    senderId,
+    ownId,
+    privateIds,
+  }: { senderId: string; ownId: string; privateIds: () => Set<string> },
+): Edit {
+  let known: Map<string, string> | undefined;
+  return replaceEditIds(edit, (id) => {
+    known ??= new Map([...privateIds()].map((own) => [foreignId(ownId, own), own]));
+    return known.get(id) ?? foreignId(senderId, id);
+  });
 }

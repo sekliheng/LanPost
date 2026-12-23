@@ -14,16 +14,10 @@ export interface PreloadApi {
   deleteWorkspace: Call<'workspaces:delete'>;
   restoreWorkspace: Call<'workspaces:restore'>;
   createProject: Call<'projects:create'>;
-  createFolder: Call<'folders:create'>;
-  createRequest: Call<'requests:create'>;
-  updateRequest: Call<'requests:update'>;
-  updateAuth: Call<'auth:update'>;
+  /** Any change inside a project, ours or one that others share with us. */
+  edit: Call<'library:edit'>;
   setSecret: Call<'secrets:set'>;
   getSecret: Call<'secrets:get'>;
-  createEnvironment: Call<'environments:create'>;
-  createVariable: Call<'variables:create'>;
-  updateVariable: Call<'variables:update'>;
-  setVariableSecret: Call<'variables:setSecret'>;
   setLocalValue: Call<'variables:setLocal'>;
   revealVariable: Call<'variables:reveal'>;
   getOAuthToken: Call<'oauth:getToken'>;
@@ -36,11 +30,6 @@ export interface PreloadApi {
   clearCookies: Call<'cookies:clear'>;
   createExample: Call<'examples:create'>;
   getExampleBody: Call<'examples:body'>;
-  renameItem: Call<'tree:rename'>;
-  duplicateItem: Call<'tree:duplicate'>;
-  deleteItem: Call<'tree:delete'>;
-  restoreItems: Call<'tree:restore'>;
-  moveItem: Call<'tree:move'>;
   getTabs: Call<'tabs:get'>;
   saveTabs: Call<'tabs:save'>;
   send: Call<'http:send'>;
@@ -51,10 +40,11 @@ export interface PreloadApi {
   getKnownFiles: Call<'files:known'>;
   getKnownSecrets: Call<'secrets:known'>;
   copyText: Call<'clipboard:write'>;
+  openLink: Call<'links:open'>;
   getLan: Call<'lan:get'>;
   setDeviceName: Call<'lan:setName'>;
   resetIdentity: Call<'lan:resetIdentity'>;
-  offerProject: Call<'lan:offer'>;
+  offerRoot: Call<'lan:offer'>;
   createInvite: Call<'lan:invite'>;
   stopSharing: Call<'lan:stopSharing'>;
   grantAccess: Call<'lan:grant'>;
@@ -65,8 +55,9 @@ export interface PreloadApi {
   confirmJoin: Call<'lan:confirmJoin'>;
   cancelJoin: Call<'lan:cancelJoin'>;
   reconnect: Call<'lan:reconnect'>;
-  leaveProject: Call<'lan:leave'>;
+  leaveRoot: Call<'lan:leave'>;
   setViewing: Call<'lan:viewing'>;
+  getActivity: Call<'lan:activity'>;
   findSecrets: Call<'lan:findSecrets'>;
   listHistory: Call<'history:list'>;
   getHistoryEntry: Call<'history:get'>;

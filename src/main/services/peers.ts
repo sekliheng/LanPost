@@ -1,5 +1,5 @@
 import { userInfo } from 'node:os';
-import { deviceNameSchema, type Role } from '../../shared/lan.ts';
+import { deviceNameSchema, type Role, type RootType } from '../../shared/lan.ts';
 import type { Db } from '../db/database.ts';
 import { AppError } from './errors.ts';
 import type { Encryptor } from './localValues.ts';
@@ -22,11 +22,26 @@ export interface Identity {
   privateKey: string;
 }
 
-export interface Share {
-  projectId: string;
-  peerId: string;
+export interface Offer {
+  rootId: string;
   role: Role;
 }
+
+export interface Share extends Offer {
+  type: RootType;
+  peerId: string;
+  /** When it was shared with them first. */
+  since: number;
+}
+
+/** For rows of shares and offers: neither the item nor what it is in has been deleted. */
+const isShown = `item_id IN (
+  SELECT p.id FROM projects p JOIN workspaces w ON w.id = p.workspace_id
+    WHERE p.deleted_at IS NULL AND w.deleted_at IS NULL
+  UNION ALL
+  SELECT d.id FROM documents d JOIN projects p ON p.id = d.project_id
+    JOIN workspaces w ON w.id = p.workspace_id
+    WHERE d.deleted_at IS NULL AND p.deleted_at IS NULL AND w.deleted_at IS NULL)`;
 
 /** This device's identity, the devices it trusts, and what they may see. */
 export class PeerService {
@@ -155,76 +170,97 @@ export class PeerService {
     this.#db.prepare('DELETE FROM peers WHERE id = ?').run(id);
   }
 
-  /** Shares of projects that still exist. */
+  /** Everything that is shared and still exists. */
   listShares(): Share[] {
     return this.#db
       .prepare(
-        `SELECT item_id AS projectId, peer_id AS peerId, role FROM shares
-         JOIN projects ON projects.id = item_id AND projects.deleted_at IS NULL
-         JOIN workspaces ON workspaces.id = workspace_id AND workspaces.deleted_at IS NULL
-         WHERE item_type = 'project' ORDER BY shares.created_at`,
+        `SELECT item_id AS rootId, item_type AS type, peer_id AS peerId, role,
+           shares.created_at AS since
+         FROM shares WHERE ${isShown} ORDER BY shares.created_at`,
       )
       .all() as Share[];
   }
 
-  listOffers(): string[] {
+  /** What one person can reach. A document whose project they have as well comes with that. */
+  sharesOf(peerId: string): { roots: Share[]; covered: string[] } {
+    const all = this.listShares().filter((share) => share.peerId === peerId);
+    const projects = new Set(all.map(({ rootId }) => rootId));
+    const covered = all.filter(
+      ({ rootId, type }) => type === 'document' && projects.has(this.#projectOf(rootId) ?? ''),
+    );
+    return {
+      roots: all.filter((share) => !covered.includes(share)),
+      covered: covered.map(({ rootId }) => rootId),
+    };
+  }
+
+  listOffers(): Offer[] {
     return this.#db
       .prepare(
-        `SELECT item_id FROM offers
-         JOIN projects ON projects.id = item_id AND projects.deleted_at IS NULL
-         WHERE item_type = 'project' ORDER BY offers.created_at`,
+        `SELECT item_id AS rootId, role FROM offers WHERE ${isShown} ORDER BY offers.created_at`,
       )
-      .pluck()
-      .all() as string[];
+      .all() as Offer[];
   }
 
-  offer(projectId: string, role: Role): void {
-    this.#requireOwn(projectId);
+  offer(rootId: string, role: Role): void {
     this.#db
       .prepare(
-        `INSERT INTO offers (item_type, item_id, role, created_at) VALUES ('project', ?, ?, ?)
+        `INSERT INTO offers (item_type, item_id, role, created_at) VALUES (?, ?, ?, ?)
          ON CONFLICT DO UPDATE SET role = excluded.role`,
       )
-      .run(projectId, role, Date.now());
+      .run(this.#requireOwn(rootId), rootId, role, Date.now());
   }
 
-  share(projectId: string, peerId: string, role: Role): void {
-    this.offer(projectId, role);
+  share(rootId: string, peerId: string, role: Role): void {
+    this.offer(rootId, role);
     const now = Date.now();
     this.#db
       .prepare(
         `INSERT INTO shares (id, created_at, updated_at, updated_by, revision, item_type, item_id,
            peer_id, role)
-         VALUES (?, ?, ?, ?, 1, 'project', ?, ?, ?)
+         VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?)
          ON CONFLICT (item_type, item_id, peer_id) DO UPDATE SET role = excluded.role,
            updated_at = excluded.updated_at, revision = revision + 1`,
       )
-      .run(crypto.randomUUID(), now, now, this.#deviceId, projectId, peerId, role);
+      .run(
+        ...[crypto.randomUUID(), now, now, this.#deviceId, this.#requireOwn(rootId)],
+        ...[rootId, peerId, role],
+      );
   }
 
-  unshare(projectId: string, peerId: string): void {
-    this.#db
-      .prepare(`DELETE FROM shares WHERE item_type = 'project' AND item_id = ? AND peer_id = ?`)
-      .run(projectId, peerId);
+  unshare(rootId: string, peerId: string): void {
+    this.#db.prepare('DELETE FROM shares WHERE item_id = ? AND peer_id = ?').run(rootId, peerId);
   }
 
-  stopSharing(projectId: string): void {
+  stopSharing(rootId: string): void {
     this.#db.transaction(() => {
-      this.#db.prepare(`DELETE FROM shares WHERE item_id = ?`).run(projectId);
-      this.#db.prepare(`DELETE FROM offers WHERE item_id = ?`).run(projectId);
+      this.#db.prepare(`DELETE FROM shares WHERE item_id = ?`).run(rootId);
+      this.#db.prepare(`DELETE FROM offers WHERE item_id = ?`).run(rootId);
     })();
   }
 
-  /** What someone shares with us is not ours to share. */
-  #requireOwn(projectId: string): void {
-    const host = this.#db
-      .prepare('SELECT host_peer_id FROM projects WHERE id = ? AND deleted_at IS NULL')
-      .pluck()
-      .get(projectId) as string | null | undefined;
-    if (host === undefined) throw new AppError('not_found', 'This project no longer exists.');
-    if (host !== null) {
-      throw new AppError('not_allowed', 'Only the owner of a project can share it.');
+  #projectOf(documentId: string): string | null {
+    const found = this.#db.prepare('SELECT project_id FROM documents WHERE id = ?').pluck();
+    return (found.get(documentId) as string | null | undefined) ?? null;
+  }
+
+  /** What someone shares with us is not ours to share. Returns what it is. */
+  #requireOwn(rootId: string): RootType {
+    const found = this.#db
+      .prepare(
+        `SELECT 'project' AS type, host_peer_id AS host FROM projects
+           WHERE id = @rootId AND deleted_at IS NULL
+         UNION ALL
+         SELECT 'document', coalesce(d.host_peer_id, p.host_peer_id) FROM documents d
+           LEFT JOIN projects p ON p.id = d.project_id
+           WHERE d.id = @rootId AND d.deleted_at IS NULL AND p.deleted_at IS NULL`,
+      )
+      .get({ rootId }) as { type: RootType; host: string | null } | undefined;
+    if (!found) throw new AppError('not_found', 'This item no longer exists.');
+    if (found.host !== null) {
+      throw new AppError('not_allowed', `Only the owner of a ${found.type} can share it.`);
     }
+    return found.type;
   }
 
   #select(where: string, values: unknown[]): Peer[] {

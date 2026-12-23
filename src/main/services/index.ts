@@ -1,6 +1,8 @@
 import type { Db } from '../db/database.ts';
+import { ActivityService } from './activity.ts';
 import { CookieService } from './cookies.ts';
 import { getDeviceId } from './device.ts';
+import { EditService } from './edits.ts';
 import { EventBus } from './events.ts';
 import { HistoryService } from './history.ts';
 import { LibraryService } from './library.ts';
@@ -20,6 +22,8 @@ export interface Services {
   settings: SettingsService;
   workspaces: WorkspaceService;
   library: LibraryService;
+  edits: EditService;
+  activity: ActivityService;
   variables: VariableService;
   cookies: CookieService;
   tabs: TabService;
@@ -37,13 +41,16 @@ export function createServices(db: Db, encryptor: Encryptor): Services {
   workspaces.ensureOne(localActor);
   localValues.removeUnusedSecrets();
   const variables = new VariableService(records, events, localValues);
+  const library = new LibraryService(db, records, workspaces, variables, localValues);
   return {
     events,
     localActor,
     localValues,
     settings: new SettingsService(db, events, localValues),
     workspaces,
-    library: new LibraryService(db, records, workspaces, variables, localValues),
+    library,
+    edits: new EditService(library, variables),
+    activity: new ActivityService(db),
     variables,
     cookies: new CookieService(db, events, encryptor, localActor),
     tabs: new TabService(db),

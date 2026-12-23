@@ -24,9 +24,11 @@ interface Dependencies {
   bodies: BodyStore;
   profile: string;
   lan: LanService;
+  openBrowser: (url: string) => Promise<void>;
 }
 
-export function registerIpc({ services, http, oauth, bodies, profile, lan }: Dependencies): void {
+export function registerIpc(dependencies: Dependencies): void {
+  const { services, http, oauth, bodies, profile, lan, openBrowser } = dependencies;
   const { workspaces, library, variables, cookies, tabs, history, settings } = services;
   const { localValues, localActor: me, sharedProjects } = services;
   const handlers: Handlers = {
@@ -44,12 +46,7 @@ export function registerIpc({ services, http, oauth, bodies, profile, lan }: Dep
     'workspaces:restore': ({ id }) => workspaces.restore(id, me),
 
     'projects:create': ({ workspaceId, name }) => library.createProject(workspaceId, name, me),
-    'folders:create': ({ projectId, parentId, name }) =>
-      library.createFolder(projectId, parentId, name, me),
-    'requests:create': ({ projectId, folderId, name, content }) =>
-      library.createRequest({ projectId, folderId }, name, content, me),
-    'requests:update': ({ id, changes }) => library.updateRequest(id, changes, me),
-    'auth:update': ({ item, auth }) => library.updateAuth(item, auth, me),
+    'library:edit': (edit) => lan.edit(edit),
     'secrets:set': ({ secretId, value }) =>
       value === ''
         ? localValues.remove(secretId, AUTH_FIELD)
@@ -58,11 +55,6 @@ export function registerIpc({ services, http, oauth, bodies, profile, lan }: Dep
     'secrets:get': async ({ secretId }) =>
       (await localValues.getSecret(secretId, AUTH_FIELD)) ?? null,
 
-    'environments:create': ({ projectId, name }) => library.createEnvironment(projectId, name, me),
-    'variables:create': ({ projectId, environmentId, ...fields }) =>
-      variables.create({ projectId, environmentId }, fields, me),
-    'variables:update': ({ id, changes }) => variables.update(id, changes, me),
-    'variables:setSecret': ({ id, isSecret }) => variables.setSecret(id, isSecret, me),
     'variables:setLocal': ({ id, value }) => variables.setLocal(id, value),
     'variables:reveal': ({ id }) => variables.reveal(id),
 
@@ -77,16 +69,12 @@ export function registerIpc({ services, http, oauth, bodies, profile, lan }: Dep
           'This response is too large to keep as an example. Save it to a file instead.',
         );
       }
-      const saved = { ...response, body: response.body.shown };
-      return library.createExample(requestId, name, request, saved, me);
+      const { status, statusText, headers } = response;
+      const body = Buffer.from(response.body.shown).toString('base64');
+      const fields = { requestId, name, request, status, statusText, headers, body };
+      return lan.edit({ kind: 'createExample', ...fields });
     },
     'examples:body': ({ id }) => library.getExampleBody(id),
-
-    'tree:rename': ({ item, name }) => library.rename(item, name, me),
-    'tree:duplicate': (item) => library.duplicate(item, me),
-    'tree:delete': (item) => library.delete(item, me),
-    'tree:restore': (items) => library.restore(items, me),
-    'tree:move': ({ item, parent, beforeId }) => library.move(item, parent, beforeId, me),
 
     'tabs:get': ({ workspaceId }) => tabs.get(workspaceId),
     'tabs:save': ({ workspaceId, saved }) => tabs.save(workspaceId, saved, me),
@@ -111,18 +99,19 @@ export function registerIpc({ services, http, oauth, bodies, profile, lan }: Dep
     'files:choose': ({ fileId }) => chooseFile(localValues, fileId),
     'files:known': (ids) => ids.filter((id) => localValues.getFilePath(id) !== undefined),
 
+    'links:open': ({ url }) => openBrowser(url),
     'clipboard:write': ({ text }) => clipboard.writeText(text),
 
     'lan:get': () => lan.getState(),
     'lan:setName': ({ name }) => lan.setName(name),
     'lan:resetIdentity': () => lan.resetIdentity(),
-    'lan:offer': ({ projectId }) => lan.offer(projectId),
-    'lan:invite': ({ projectId }) => lan.invite(projectId),
-    'lan:stopSharing': ({ projectId }) => lan.stopSharing(projectId),
-    'lan:grant': ({ projectId, peerId }) => lan.grant(projectId, peerId),
-    'lan:revoke': ({ projectId, peerId }) => lan.revoke(projectId, peerId),
+    'lan:offer': ({ rootId, role }) => lan.offer(rootId, role),
+    'lan:invite': ({ rootId, role }) => lan.invite(rootId, role),
+    'lan:stopSharing': ({ rootId }) => lan.stopSharing(rootId),
+    'lan:grant': ({ rootId, peerId, role }) => lan.grant(rootId, peerId, role),
+    'lan:revoke': ({ rootId, peerId }) => lan.revoke(rootId, peerId),
     'lan:forgetPeer': ({ peerId }) => lan.forgetPeer(peerId),
-    'lan:answer': ({ requestId, projectIds }) => lan.answer(requestId, projectIds),
+    'lan:answer': ({ requestId, roots }) => lan.answer(requestId, roots),
     'lan:join': ({ target, workspaceId }) => {
       if (target.kind === 'code') lan.joinWithCode(target.code, workspaceId);
       else if (target.kind === 'address') lan.joinAddress(target.address, workspaceId);
@@ -131,9 +120,10 @@ export function registerIpc({ services, http, oauth, bodies, profile, lan }: Dep
     'lan:confirmJoin': () => lan.confirmJoin(),
     'lan:cancelJoin': () => lan.cancelJoin(),
     'lan:reconnect': ({ peerId }) => lan.reconnect(peerId),
-    'lan:leave': ({ projectId }) => lan.leave(projectId),
+    'lan:leave': ({ rootId }) => lan.leave(rootId),
     'lan:viewing': ({ item }) => lan.setViewing(item),
-    'lan:findSecrets': ({ projectId }) => sharedProjects.findSecrets(projectId),
+    'lan:activity': ({ rootId }) => lan.activity(rootId),
+    'lan:findSecrets': ({ rootId }) => sharedProjects.findSecrets(rootId),
 
     'history:list': ({ workspaceId, search }) => history.list(workspaceId, search),
     'history:get': ({ id }) => history.get(id),

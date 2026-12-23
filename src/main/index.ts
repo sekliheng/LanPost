@@ -1,7 +1,7 @@
 import { mkdtempSync } from 'node:fs';
 import { networkInterfaces, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { app, BrowserWindow, dialog, nativeTheme, session, shell } from 'electron';
+import { app, BrowserWindow, dialog, nativeTheme, powerMonitor, session, shell } from 'electron';
 import { APP_NAME, DEVELOPMENT_NAME, INTERNAL_NAME } from '../shared/app.ts';
 import {
   DatabaseDamagedError,
@@ -101,11 +101,12 @@ function run(profile: string, isInBackground: boolean): void {
   const lan = new LanService(services, {
     bindAddress: isInBackground ? loopback : '0.0.0.0',
     addresses: () => (isInBackground ? [loopback] : localAddresses()),
-    startDiscovery: startBonjour([
-      ...(isInBackground ? [] : [undefined]),
+    startDiscovery: startBonjour(() => [
+      ...(isInBackground ? [] : localAddresses()),
       ...(app.isPackaged ? [] : [loopback]),
     ]),
   });
+  powerMonitor.on('resume', () => lan.wake());
   // Says goodbye to others, but does not keep the app from closing for long.
   let isLeaving = false;
   app.on('will-quit', (event) => {
@@ -122,7 +123,7 @@ function run(profile: string, isInBackground: boolean): void {
 
   lockDownWebContents();
   serveUi(join(import.meta.dirname, '../renderer'));
-  registerIpc({ services, http, oauth, bodies, profile, lan });
+  registerIpc({ services, http, oauth, bodies, profile, lan, openBrowser });
   void lan.start();
   installMenu((command) => sendToWindows({ type: 'command', command }));
 

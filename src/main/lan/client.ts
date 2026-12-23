@@ -2,11 +2,16 @@ import type { TLSSocket } from 'node:tls';
 import { WebSocket } from 'ws';
 import type { Identity, PeerService } from '../services/peers.ts';
 import type { SharedProjects } from '../services/sharedProjects.ts';
-import type { Person } from '../../shared/lan.ts';
+import { randomUUID } from 'node:crypto';
+import type { ActivityEntry } from '../../shared/activity.ts';
+import type { Edit, EditResult } from '../../shared/edits.ts';
+import type { Person, Role } from '../../shared/lan.ts';
+import { AppError } from '../services/errors.ts';
 import { peerFingerprint } from './identity.ts';
 import {
   fromHostSchema,
   MAX_FROM_HOST,
+  MAX_FROM_PEER,
   PROTOCOL,
   RateLimit,
   readJson,
@@ -15,11 +20,14 @@ import {
   type Hello,
   type Refusal,
 } from './protocol.ts';
-import { fromWire } from './serialize.ts';
+import { editToWire, fromWire } from './serialize.ts';
 
 const DIAL_MS = 4_000;
 /** The host sends a ping every 10 seconds. */
 const SILENCE_MS = 30_000;
+/** An answer to a ping after this computer woke up or changed networks. */
+const PROBE_MS = 3_000;
+const ANSWER_MS = 15_000;
 
 export class RefusedError extends Error {
   readonly reason: Refusal;
@@ -154,8 +162,16 @@ export interface SessionEvents {
   onPresence: () => void;
   /** Projects that are no longer shared with us. */
   onLost: (names: string[]) => void;
+  /** What we may do has changed for something we keep following. */
+  onRole: (name: string, role: Role) => void;
   onOmitted: (name: string) => void;
   onEnd: (error: Error) => void;
+}
+
+interface Question {
+  resolve: (answer: never) => void;
+  reject: (error: Error) => void;
+  timer: ReturnType<typeof setTimeout>;
 }
 
 /** Our side of a connection to someone whose projects we follow. */
@@ -166,7 +182,9 @@ export class HostSession {
   /** Held back until the user has confirmed the fingerprints and trust is saved. */
   #held: FromHost[] | undefined = [];
   #place = { peerId: '', workspaceId: '' };
-  #shared = new Set<string>();
+  #shared = new Map<string, Role>();
+  /** Edits and questions that the host has not answered yet. */
+  readonly #questions = new Map<string, Question>();
   #work: Promise<void> = Promise.resolve();
   #silence: ReturnType<typeof setTimeout> | undefined;
   #isEnded = false;
@@ -201,12 +219,71 @@ export class HostSession {
   }
 
   /** Who is online, without ourselves, by project. */
-  get presence(): { projectId: string; people: Person[] }[] {
+  get presence(): { rootId: string; people: Person[] }[] {
     const { deviceId } = this.#options.peers;
-    return [...this.#presence].map(([projectId, people]) => ({
-      projectId,
+    return [...this.#presence].map(([rootId, people]) => ({
+      rootId,
       people: people.filter((person) => person.deviceId !== deviceId),
     }));
+  }
+
+  /** What we follow, and what we may do with it. */
+  get access(): { rootId: string; role: Role }[] {
+    return [...this.#shared].map(([rootId, role]) => ({ rootId, role }));
+  }
+
+  /** Asks the host to make a change. Resolves once the result is stored here. */
+  edit(rootId: string, edit: Edit): Promise<EditResult> {
+    const editId = randomUUID();
+    return this.#ask(
+      editId,
+      { type: 'edit', editId, rootId, edit: editToWire(edit) },
+      'The owner’s computer did not answer, so it is not clear whether this was saved. Check it before you try again.',
+    );
+  }
+
+  activity(rootId: string): Promise<ActivityEntry[]> {
+    const askId = randomUUID();
+    return this.#ask(
+      askId,
+      { type: 'activity', askId, rootId },
+      'The owner’s computer did not answer. Try again.',
+    );
+  }
+
+  #ask<T>(id: string, message: FromPeer, silence: string): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+      const text = JSON.stringify(message);
+      if (Buffer.byteLength(text) > MAX_FROM_PEER) {
+        reject(new AppError('not_allowed', 'This is too large to send to its owner.'));
+        return;
+      }
+      const timer = setTimeout(() => {
+        this.#questions.delete(id);
+        reject(new AppError('not_allowed', silence));
+      }, ANSWER_MS);
+      this.#questions.set(id, { resolve, reject, timer });
+      const { socket } = this.#options.dialed;
+      if (socket.readyState === socket.OPEN) socket.send(text);
+    });
+  }
+
+  #answer(id: string, settle: (question: Question) => void): void {
+    const question = this.#questions.get(id);
+    if (!question) return;
+    this.#questions.delete(id);
+    clearTimeout(question.timer);
+    settle(question);
+  }
+
+  /** Ends the connection soon if it does not work any more. */
+  probe(): void {
+    const { socket } = this.#options.dialed;
+    if (this.#isEnded || socket.readyState !== socket.OPEN) return;
+    const timer = setTimeout(() => this.end(new Error('The connection was lost.')), PROBE_MS);
+    socket.once('pong', () => clearTimeout(timer));
+    socket.once('close', () => clearTimeout(timer));
+    socket.ping();
   }
 
   /** Starts storing what the host shares. Call after trust was saved. */
@@ -227,6 +304,11 @@ export class HostSession {
     this.#isEnded = true;
     clearTimeout(this.#silence);
     this.#options.dialed.socket.terminate();
+    const lost = new AppError(
+      'not_allowed',
+      'The connection was lost before the owner answered, so it is not clear whether this was saved. It is checked again when you are connected.',
+    );
+    for (const id of [...this.#questions.keys()]) this.#answer(id, ({ reject }) => reject(lost));
     this.#events.onEnd(error);
   }
 
@@ -253,47 +335,75 @@ export class HostSession {
     }
     switch (message.type) {
       case 'shares':
-        return this.#inOrder(() => this.#setShared(message.projects.map(({ id }) => id)));
+        return this.#inOrder(() => this.#setShared(message.roots, message.covered));
       case 'changes': {
-        const { projectId, items, removed } = message;
+        const { rootId, items, removed } = message;
         const { peerId, workspaceId } = this.#place;
         return this.#inOrder(async () => {
           // Sent before the host knew that we left, or something we never asked for.
-          if (!this.#shared.has(projectId)) return;
+          if (!this.#shared.has(rootId)) return;
           const received = items.map((item) => fromWire(item, peerId));
-          await projects.apply(peerId, workspaceId, projectId, received, removed);
+          await projects.apply(peerId, workspaceId, rootId, received, removed);
         });
       }
       case 'omitted':
         return this.#events.onOmitted(message.name);
       case 'presence':
-        this.#presence.set(message.projectId, message.people);
+        this.#presence.set(message.rootId, message.people);
         return this.#events.onPresence();
-      // Nothing here sends edits yet, so there is nothing to undo.
+      // Both wait until the changes that came before are stored.
+      case 'done':
+        return this.#inOrder(() =>
+          Promise.resolve(
+            this.#answer(message.editId, ({ resolve }) => resolve(message.result as never)),
+          ),
+        );
       case 'rejected':
+        return this.#inOrder(() =>
+          Promise.resolve(
+            this.#answer(message.editId, ({ reject }) =>
+              reject(new AppError(message.code, message.message)),
+            ),
+          ),
+        );
+      case 'activity':
+        return this.#answer(message.askId, ({ resolve }) => resolve(message.entries as never));
     }
   }
 
-  #setShared(ids: readonly string[]): Promise<void> {
+  #setShared(
+    roots: readonly { id: string; role: Role }[],
+    covered: readonly string[],
+  ): Promise<void> {
     const { projects } = this.#options;
     const { peerId } = this.#place;
-    const gone = projects.listFrom(peerId).filter((id) => !ids.includes(id));
-    const names = gone.map((id) => {
+    const nameOf = (id: string) => {
+      const [root] = projects.index(id);
+      const record = root && projects.read(root).record;
+      return record && 'name' in record ? record.name : '';
+    };
+    const gone = projects.listFrom(peerId).filter((id) => !roots.some((root) => root.id === id));
+    const names = gone.flatMap((id) => {
       this.#presence.delete(id);
-      const { record } = projects.read({ type: 'project', id });
-      projects.removeProject(peerId, id);
-      return 'name' in record ? record.name : '';
+      const name = nameOf(id);
+      projects.removeRoot(peerId, id);
+      return covered.includes(id) ? [] : [name];
     });
     // A host must not get at our own projects, or at someone else's, by naming them.
-    const theirs = ids.filter((id) => projects.isFrom(peerId, id));
-    const added = theirs.filter((id) => !this.#shared.has(id));
-    this.#shared = new Set(theirs);
-    for (const projectId of added) {
+    const theirs = roots.filter(({ id }) => projects.isFrom(peerId, id));
+    const before = this.#shared;
+    this.#shared = new Map(theirs.map(({ id, role }) => [id, role]));
+    for (const { id: rootId, role } of theirs) {
+      const previous = before.get(rootId);
+      if (previous !== undefined) {
+        if (previous !== role) this.#events.onRole(nameOf(rootId), role);
+        continue;
+      }
       const known = projects
-        .index(projectId)
+        .index(rootId)
         .map(({ type, id, stamp }): [typeof type, string, string] => [type, id, stamp]);
       // The host sends again what is not listed here.
-      this.send({ type: 'subscribe', projectId, known: known.slice(0, 40_000) });
+      this.send({ type: 'subscribe', rootId, known: known.slice(0, 40_000) });
     }
     if (names.length > 0) this.#events.onLost(names);
     this.#events.onPresence();

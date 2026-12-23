@@ -1,5 +1,6 @@
 import { ChevronDown } from 'lucide-react';
 import { chooseEnvironment, createEnvironment, openPage, setTabProject } from '../lib/actions.ts';
+import { canEdit } from '../lib/sharing.ts';
 import { projectOfTab } from '../lib/variables.ts';
 import { activeWorkspace, inOrder, useReady } from '../stores/data.ts';
 import { useTabs } from '../stores/tabs.ts';
@@ -17,7 +18,7 @@ export function EnvironmentPicker() {
   const list = inOrder([...ready.environments.values()].filter((e) => e.projectId === projectId));
   const chosen = list.find((e) => e.id === ready.settings.activeEnvironments[projectId ?? '']);
   const project = ready.projects.get(projectId ?? '');
-  const isReadOnly = (project?.hostPeerId ?? null) !== null;
+  const isReadOnly = !canEdit(projectId, ready);
   const forProject: MenuEntry[] = projectId
     ? [
         {

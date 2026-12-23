@@ -7,12 +7,15 @@ import { closeTab, openUnsaved, runCommand, shortcutText, updateSettings } from 
 import { emptyRequest } from '../../../shared/requests.ts';
 import { getReady, useReady } from '../stores/data.ts';
 import { activateTab, isUnsaved, tabContent, useTabs } from '../stores/tabs.ts';
-import { SharedItemContext, useHost } from '../lib/sharing.ts';
+import { ItemAccessContext, nameOfRoot, useAccess } from '../lib/sharing.ts';
 import { useVariableSet, projectOfTab, VariablesContext } from '../lib/variables.ts';
 import { CookiesPage } from './CookiesPage.tsx';
 import { EnvironmentPicker } from './EnvironmentPicker.tsx';
 import { EnvironmentPage, FolderPage, GlobalsPage, ProjectPage } from './ItemPages.tsx';
+import { ActivityPage } from './ActivityPage.tsx';
+import { DocumentTab } from './DocumentTab.tsx';
 import { ExampleTab } from './ExampleTab.tsx';
+import { SharedStatus } from './SharedStatus.tsx';
 import { NetworkPage } from './NetworkPage.tsx';
 import { OnlinePeople } from './People.tsx';
 import { RequestEditor, UrlBar } from './RequestEditor.tsx';
@@ -59,6 +62,8 @@ export function TabArea() {
           {tab.kind === 'folder' && <FolderPage id={tab.recordId ?? ''} />}
           {tab.kind === 'environment' && <EnvironmentPage id={tab.recordId ?? ''} />}
           {tab.kind === 'example' && <ExampleTab id={tab.recordId ?? ''} />}
+          {tab.kind === 'activity' && <ActivityPage rootId={tab.recordId ?? ''} />}
+          {tab.kind === 'document' && <DocumentTab tab={tab} />}
           {tab.kind === 'request' && <RequestTab tab={tab} />}
         </Tabs.Content>
       ))}
@@ -68,7 +73,7 @@ export function TabArea() {
 
 function CurrentPeople() {
   const tab = useTabs((s) => s.tabs.find((t) => t.id === s.activeTabId));
-  return tab ? <OnlinePeople projectId={projectOfTab(tab)} /> : null;
+  return tab ? <OnlinePeople rootIds={[projectOfTab(tab), tab.recordId]} /> : null;
 }
 
 function NoTabs() {
@@ -107,6 +112,7 @@ function TabHandle({ tab, isActive }: { tab: Tab; isActive: boolean }) {
     if (kind === 'cookies') return 'Cookies';
     if (kind === 'network') return 'Network';
     if (kind === 'globals') return 'Global variables';
+    if (kind === 'activity') return `Activity in ${nameOfRoot(tab.recordId ?? '', s)}`;
     return kind === 'request'
       ? ''
       : (s[`${kind}s`].get(tab.recordId ?? '')?.name ?? `Deleted ${kind}`);
@@ -152,27 +158,22 @@ function RequestTab({ tab }: { tab: Tab }) {
   const response = useTabs((s) => s.responses[tab.id]);
   const content = tabContent(tab, record);
   const variables = useVariableSet(projectOfTab(tab));
-  const host = useHost(record?.projectId);
+  const access = useAccess(record?.projectId);
+  const isCopy = record !== undefined && access === 'view';
   const isBeside = position === 'beside';
   const requestSize = getReady().settings.requestSize;
   return (
-    <SharedItemContext value={host !== undefined}>
+    <ItemAccessContext value={access}>
       <VariablesContext value={variables}>
         <div className="flex h-full flex-col">
           <UrlBar
             tabId={tab.id}
             content={content}
             isSending={response?.status === 'sending'}
-            canSave={!record || host !== undefined || isUnsaved(tab)}
-            isCopy={host !== undefined}
+            canSave={!record || isCopy || isUnsaved(tab)}
+            isCopy={isCopy}
           />
-          {host && (
-            <p className="px-3 pb-1.5 text-xs text-muted">
-              Shared by {host.name}
-              {!host.isOnline && ', who is offline'}. You can change and send it here. {host.name}{' '}
-              does not see your changes.
-            </p>
-          )}
+          <SharedStatus tab={tab} record={record} />
           <Group
             key={position}
             orientation={isBeside ? 'horizontal' : 'vertical'}
@@ -197,7 +198,7 @@ function RequestTab({ tab }: { tab: Tab }) {
           </Group>
         </div>
       </VariablesContext>
-    </SharedItemContext>
+    </ItemAccessContext>
   );
 }
 

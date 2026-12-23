@@ -1,35 +1,6 @@
 import type { Page } from '@playwright/test';
-import { chooseFromMenu, enterName, expect, modifier, sidebar, test } from './launch.ts';
-
-const url = (page: Page) => page.getByRole('combobox', { name: 'URL' });
-const row = (page: Page, name: string) => sidebar(page).getByRole('treeitem', { name });
-const openNetwork = (page: Page) =>
-  page.getByRole('button', { name: 'Network', exact: true }).click();
-const turnOn = async (page: Page) => {
-  await openNetwork(page);
-  await page.getByRole('switch', { name: 'Share on the local network' }).click();
-  await expect(page.getByText(/^On, at 127\.0\.0\.1:/)).toBeVisible();
-};
-
-async function saveRequest(page: Page, address: string, name: string): Promise<void> {
-  await page.keyboard.press(`${modifier}+t`);
-  await url(page).fill(address);
-  await page.keyboard.press(`${modifier}+s`);
-  await enterName(page, name);
-}
-
-async function createProject(page: Page, name: string): Promise<void> {
-  await page.getByRole('button', { name: 'Create a project' }).click();
-  await enterName(page, name);
-}
-
-async function shareProject(page: Page, name: string): Promise<string> {
-  await row(page, name).click({ button: 'right' });
-  await chooseFromMenu(page, 'Share on local network…');
-  await page.getByRole('button', { name: 'Share project' }).click();
-  await page.getByRole('button', { name: 'Create invite code' }).click();
-  return page.getByRole('textbox', { name: 'Invite code' }).inputValue();
-}
+import { chooseFromMenu, enterName, expect, modifier, test } from './launch.ts';
+import { createProject, row, saveRequest, shareProject, turnOn, url } from './two.ts';
 
 test('pairs with a code, updates live, and lets a viewer send but not change', async ({
   launch,

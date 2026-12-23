@@ -1,48 +1,73 @@
 import { AlertTriangle } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import type { Invite } from '../../../shared/lan.ts';
+import type { Invite, Role } from '../../../shared/lan.ts';
 import type { FoundSecret } from '../../../shared/ipc.ts';
 import { attempt, copyText, openPage, openRecord, updateSettings } from '../lib/actions.ts';
 import { api, messageOf, unwrap } from '../lib/api.ts';
-import { describePeer } from '../lib/sharing.ts';
+import { describePeer, useIsShared } from '../lib/sharing.ts';
 import { useReady } from '../stores/data.ts';
 import { closeDialog } from '../stores/ui.ts';
+import { RoleHelp, RoleSelect } from './RoleSelect.tsx';
 import { Button, inputStyle, Modal } from './ui.tsx';
 
-export function ShareDialog({ projectId }: { projectId: string }) {
-  const project = useReady((s) => s.projects.get(projectId));
+export function ShareDialog({ rootId }: { rootId: string }) {
+  const document = useReady((s) => s.documents.get(rootId));
+  const project = useReady((s) => s.projects.get(rootId));
+  const parent = useReady((s) => s.projects.get(document?.projectId ?? ''));
+  const isParentShared = useIsShared(parent?.id);
   const lan = useReady((s) => s.lan);
-  const share = lan.shares.find((s) => s.projectId === projectId);
-  if (!project) return null;
+  const share = lan.shares.find((s) => s.rootId === rootId);
+  const [role, setRole] = useState<Role>(share?.role ?? 'viewer');
+  const root = project ?? document;
+  if (!root) return null;
+  const isDocument = document !== undefined;
+  const what = isDocument ? 'document' : 'project';
   return (
-    <Modal title={`Share “${project.name}” on the local network`} onClose={closeDialog} isWide>
+    <Modal title={`Share “${root.name}” on the local network`} onClose={closeDialog} size="wide">
       <div className="max-h-[60vh] space-y-4 overflow-y-auto">
-        <SecretWarnings projectId={projectId} />
+        <SecretWarnings rootId={rootId} what={what} />
+        {isParentShared && (
+          <p>
+            This document is in “{parent?.name}”, which is shared as well. People with access to
+            that project already have this document, with the role they have there.
+          </p>
+        )}
         {lan.status !== 'on' ? (
           <TurnOn />
-        ) : share ? (
-          <>
-            <InviteCode projectId={projectId} />
-            <People projectId={projectId} people={share.people} />
-            <p className="text-muted">
-              People can also find “{lan.device.name}” under Network, or enter{' '}
-              {lan.addresses.map((address) => `${address}:${lan.port}`).join(' or ')}. You are asked
-              before they get in.
-            </p>
-          </>
         ) : (
-          <p>
-            People you let in can view this project and send its requests from their own computer.
-            They cannot change it. Your secrets, cookies, history, global variables and files are
-            never sent.
-          </p>
+          <>
+            <section aria-label="Role">
+              <div className="flex items-center gap-2">
+                <h3 className="font-semibold">New people join as</h3>
+                <RoleSelect label="Role for new people" value={role} onChange={setRole} />
+              </div>
+              <RoleHelp isDocument={isDocument} />
+            </section>
+            {share ? (
+              <>
+                <InviteCode key={role} rootId={rootId} role={role} />
+                <People rootId={rootId} people={share.people} role={role} />
+                <p className="text-muted">
+                  People can also find “{lan.device.name}” under Network, or enter{' '}
+                  {lan.addresses.map((address) => `${address}:${lan.port}`).join(' or ')}. You are
+                  asked before they get in.
+                </p>
+              </>
+            ) : (
+              <p>
+                Your secrets, cookies, history, global variables and files are never sent.
+                {isDocument &&
+                  ' Links in it to requests do not work for people who only have this document.'}
+              </p>
+            )}
+          </>
         )}
       </div>
       <div className="mt-4 flex gap-2">
         {share && (
           <Button
             variant="danger"
-            onClick={() => attempt(() => unwrap(api.stopSharing({ projectId })))}
+            onClick={() => attempt(() => unwrap(api.stopSharing({ rootId })))}
           >
             Stop sharing
           </Button>
@@ -52,9 +77,9 @@ export function ShareDialog({ projectId }: { projectId: string }) {
         {!share && lan.status === 'on' && (
           <Button
             variant="primary"
-            onClick={() => attempt(() => unwrap(api.offerProject({ projectId })))}
+            onClick={() => attempt(() => unwrap(api.offerRoot({ rootId, role })))}
           >
-            Share project
+            Share {what}
           </Button>
         )}
       </div>
@@ -96,23 +121,23 @@ function TurnOn() {
   );
 }
 
-function SecretWarnings({ projectId }: { projectId: string }) {
+function SecretWarnings({ rootId, what }: { rootId: string; what: string }) {
   const [found, setFound] = useState<FoundSecret[]>([]);
   const [error, setError] = useState<string>();
   useEffect(() => {
     let isCurrent = true;
-    unwrap(api.findSecrets({ projectId })).then(
+    unwrap(api.findSecrets({ rootId })).then(
       (list) => isCurrent && setFound(list),
       (cause: unknown) => isCurrent && setError(messageOf(cause)),
     );
     return () => {
       isCurrent = false;
     };
-  }, [projectId]);
+  }, [rootId]);
   if (error) {
     return (
       <p role="alert" className="text-danger">
-        This project could not be checked for secrets. {error}
+        This {what} could not be checked for secrets. {error}
       </p>
     );
   }
@@ -132,7 +157,7 @@ function SecretWarnings({ projectId }: { projectId: string }) {
       <ul className="mt-2 max-h-40 space-y-1 overflow-y-auto">
         {found.map(({ item, name, places }) => (
           <li key={item.id}>
-            {item.type === 'request' || item.type === 'example' ? (
+            {item.type !== 'variable' ? (
               <button
                 type="button"
                 className="font-medium underline"
@@ -154,7 +179,8 @@ function SecretWarnings({ projectId }: { projectId: string }) {
   );
 }
 
-function InviteCode({ projectId }: { projectId: string }) {
+/** A code gives one role, so a new role needs a new code. */
+function InviteCode({ rootId, role }: { rootId: string; role: Role }) {
   const [invite, setInvite] = useState<Invite>();
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -164,7 +190,7 @@ function InviteCode({ projectId }: { projectId: string }) {
   }, [invite]);
   const create = () =>
     attempt(async () => {
-      setInvite(await unwrap(api.createInvite({ projectId })));
+      setInvite(await unwrap(api.createInvite({ rootId, role })));
       setNow(Date.now());
     });
   const left = invite ? Math.max(0, Math.ceil((invite.expiresAt - now) / 1_000)) : 0;
@@ -173,8 +199,8 @@ function InviteCode({ projectId }: { projectId: string }) {
     <section aria-label="Invite code">
       <h3 className="font-semibold">Invite with a code</h3>
       <p className="mb-2 text-muted">
-        Send it to one person, for example by chat. It lets them in without asking you, and works
-        once, for 10 minutes.
+        Send it to one person, for example by chat. It lets them in as {role} without asking you,
+        and works once, for 10 minutes.
       </p>
       {invite && left > 0 ? (
         <>
@@ -205,14 +231,20 @@ function InviteCode({ projectId }: { projectId: string }) {
 }
 
 function People({
-  projectId,
+  rootId,
   people,
+  role,
 }: {
-  projectId: string;
-  people: readonly { peerId: string }[];
+  rootId: string;
+  people: readonly { peerId: string; role: Role }[];
+  /** For people who are added now. */
+  role: Role;
 }) {
   const peers = useReady((s) => s.lan.peers);
-  const has = (id: string) => people.some(({ peerId }) => peerId === id);
+  const roleOf = (id: string) => people.find(({ peerId }) => peerId === id)?.role;
+  const has = (id: string) => roleOf(id) !== undefined;
+  const grant = (peerId: string, next: Role) =>
+    attempt(() => unwrap(api.grantAccess({ rootId, peerId, role: next })));
   return (
     <section aria-label="People with access">
       <h3 className="mb-1 font-semibold">People with access</h3>
@@ -227,11 +259,15 @@ function People({
               </span>
               {has(peer.id) ? (
                 <>
-                  <span className="text-xs text-muted">Can view</span>
+                  <RoleSelect
+                    label={`Role of ${peer.name}`}
+                    value={roleOf(peer.id) ?? 'viewer'}
+                    onChange={(next) => grant(peer.id, next)}
+                  />
                   <Button
                     aria-label={`Remove ${peer.name}`}
                     onClick={() =>
-                      attempt(() => unwrap(api.revokeAccess({ projectId, peerId: peer.id })))
+                      attempt(() => unwrap(api.revokeAccess({ rootId, peerId: peer.id })))
                     }
                   >
                     Remove
@@ -239,12 +275,10 @@ function People({
                 </>
               ) : (
                 <Button
-                  aria-label={`Give ${peer.name} access`}
-                  onClick={() =>
-                    attempt(() => unwrap(api.grantAccess({ projectId, peerId: peer.id })))
-                  }
+                  aria-label={`Add ${peer.name} as ${role}`}
+                  onClick={() => grant(peer.id, role)}
                 >
-                  Give access
+                  Add as {role}
                 </Button>
               )}
             </li>

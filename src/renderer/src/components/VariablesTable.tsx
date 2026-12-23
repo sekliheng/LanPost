@@ -1,17 +1,21 @@
 import { Lock, LockOpen, Plus, Trash2 } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { looksSecret } from '../../../shared/findSecrets.ts';
+import { fieldLabel } from '../../../shared/merge.ts';
 import type { LocalVariable, Variable } from '../../../shared/records.ts';
-import { attempt, deleteItem, reportFailure } from '../lib/actions.ts';
+import { attempt, deleteItem, edit, editField, reportFailure } from '../lib/actions.ts';
 import { api, unwrap } from '../lib/api.ts';
-import { useHost, useIsSharedByUs } from '../lib/sharing.ts';
+import { useCanEdit, useIsShared } from '../lib/sharing.ts';
 import { useDraft } from '../lib/useDraft.ts';
-import { inOrder, useReady } from '../stores/data.ts';
+import { getReady, inOrder, useReady } from '../stores/data.ts';
 import { Autocomplete } from './Autocomplete.tsx';
 import { MaskedInput } from './SecretField.tsx';
 import { Button, Checkbox, IconButton } from './ui.tsx';
 
 const cell = 'h-7 min-w-0 bg-transparent px-2 select-text focus-visible:bg-canvas';
+
+const show = (value: string | boolean) =>
+  typeof value === 'string' ? value : value ? 'On' : 'Off';
 
 /** Variables of an environment, a project, or all projects. Changes are saved as you type. */
 export function VariablesTable({
@@ -28,8 +32,8 @@ export function VariablesTable({
         v.environmentId === environmentId && (environmentId !== null || v.projectId === projectId),
     ),
   );
-  const isReadOnly = useHost(projectId ?? undefined) !== undefined;
-  const isShared = useIsSharedByUs(projectId);
+  const isReadOnly = !useCanEdit(projectId);
+  const isShared = useIsShared(projectId);
   const names = list.filter((v) => v.enabled).map((v) => v.key);
   return (
     <>
@@ -104,31 +108,53 @@ function VariableRow({
   label: string;
   isRepeated: boolean;
 }) {
-  const { id, key, value, isSecret, enabled } = variable;
+  const { id, key, value, isSecret, enabled, revision, projectId, environmentId } = variable;
   const local = useReady((s) => s.localVariables.get(id));
-  const update = (changes: Partial<Pick<Variable, 'key' | 'value' | 'enabled'>>) =>
-    reportFailure(unwrap(api.updateVariable({ id, changes })));
-  const name = useDraft(key, (next) => update({ key: next }));
+  const update = <F extends 'key' | 'value' | 'enabled'>(
+    field: F,
+    next: Variable[F],
+    base = revision,
+  ) =>
+    reportFailure(
+      editField({
+        ...{ item: { type: 'variable', id }, base, name: key || 'variable' },
+        ...{ label: fieldLabel(field), mine: show(next) },
+        theirs: () => show(getReady().variables.get(id)?.[field] ?? ''),
+        save: (newest) =>
+          edit({ kind: 'updateVariable', id, base: newest, changes: { [field]: next } }),
+        ...(field === 'value' && {
+          saveCopy: () =>
+            attempt(() =>
+              edit({
+                ...{ kind: 'createVariable', projectId: environmentId ? null : projectId },
+                ...{ environmentId, key: `${key}_copy`, value: show(next), isSecret: false },
+              }),
+            ),
+        }),
+      }),
+    );
+  const name = useDraft(key, (next, base) => update('key', next, base), revision);
   /** Typed, but not sent to anyone yet. */
   const [held, setHeld] = useState<string>();
-  const shared = useDraft(value, (next) => {
+  const saveShared = (next: string, base: number) => {
     if (isShared && looksSecret(key, next) && !looksSecret(key, value)) {
       setHeld(next);
       return Promise.resolve();
     }
     setHeld(undefined);
-    return update({ value: next });
-  });
+    return update('value', next, base);
+  };
+  const shared = useDraft(value, saveShared, revision);
   const keepPrivate = () =>
     attempt(async () => {
-      await unwrap(api.setVariableSecret({ id, isSecret: true }));
+      await edit({ kind: 'setSecret', id, isSecret: true });
       await unwrap(api.setLocalValue({ id, value: held ?? '' }));
       setHeld(undefined);
     });
   const toggleSecret = () => {
     // The newest text has to be saved before main moves it.
     shared.flush();
-    attempt(() => unwrap(api.setVariableSecret({ id, isSecret: !isSecret })));
+    attempt(() => edit({ kind: 'setSecret', id, isSecret: !isSecret }));
   };
   return (
     <tr className={`group border-y border-line ${enabled ? '' : 'text-muted'}`}>
@@ -138,7 +164,7 @@ function VariableRow({
           className="align-middle"
           checked={enabled}
           disabled={isReadOnly}
-          onChange={(event) => void update({ enabled: event.target.checked })}
+          onChange={(event) => void update('enabled', event.target.checked)}
         />
       </td>
       <td className="border-x border-line">
@@ -173,7 +199,7 @@ function VariableRow({
             {held !== undefined && (
               <SecretChoice
                 onKeep={keepPrivate}
-                onShare={() => void update({ value: held }).then(() => setHeld(undefined))}
+                onShare={() => void update('value', held).then(() => setHeld(undefined))}
               />
             )}
           </>
@@ -281,14 +307,10 @@ function NewVariable({
     }
     setMustChoose(false);
     attempt(async () => {
-      await unwrap(
-        api.createVariable({
-          ...owner,
-          key: name,
-          value,
-          isSecret: isSecret || choice === 'private',
-        }),
-      );
+      await edit({
+        ...{ kind: 'createVariable', ...owner, key: name, value },
+        isSecret: isSecret || choice === 'private',
+      });
       setName('');
       setValue('');
       setSecret(false);

@@ -1,5 +1,7 @@
-import { findInRequest, findInResponse } from '../../../shared/findSecrets.ts';
-import type { HeaderList } from '../../../shared/records.ts';
+import { findInRequest, findInResponse, hasSecretText } from '../../../shared/findSecrets.ts';
+import type { Edit } from '../../../shared/edits.ts';
+import { fieldLabel, settle } from '../../../shared/merge.ts';
+import type { DocumentRecord, HeaderList, RequestRecord } from '../../../shared/records.ts';
 import type { Command } from '../../../shared/ipc.ts';
 import type { RecordRef } from '../../../shared/records.ts';
 import {
@@ -21,22 +23,29 @@ import {
   removeTabs,
   savedTabs,
   setResponse,
+  conflictsOf,
+  replaceTab,
   tabContent,
   updateTab,
   useTabs,
   withEdit,
+  withLatest,
+  withText,
 } from '../stores/tabs.ts';
-import { closeDialog, notify, openDialog, useUi } from '../stores/ui.ts';
-import { api, messageOf, unwrap } from './api.ts';
+import { askConflict, closeDialog, notify, openDialog, useUi } from '../stores/ui.ts';
+import { api, isConflict, messageOf, unwrap } from './api.ts';
+import { describePart } from './comparison.ts';
 import { projectOfTab } from './variables.ts';
 import {
+  canEdit,
   confirmSecrets,
-  hostOf,
-  isSharedByUs,
+  isShared,
+  nameOfRoot,
   newPlaces,
+  personName,
   placesInside,
-  projectOfItem,
-  projectOfOpenItem,
+  rootOfItem,
+  rootOfOpenItem,
 } from './sharing.ts';
 import { forgetTab } from './useTabMemory.ts';
 
@@ -62,6 +71,83 @@ const askName = (
   submit: (name: string) => Promise<void>,
   warning?: string,
 ) => openDialog({ kind: 'name', title, confirm, initial, submit, ...(warning && { warning }) });
+
+// Changes to what is in a project
+
+/** Any change inside a project or document. What others share is changed on their computer. */
+export const edit = (change: Edit) => unwrap(api.edit(change));
+
+/** Makes something new, and returns what it is. */
+async function make(change: Edit): Promise<RecordRef> {
+  const [made] = await edit(change);
+  if (!made) throw new Error('Nothing was made. Try again.');
+  return made;
+}
+
+const recordFor = ({ type, id }: RecordRef, ready = getReady()) => ready[`${type}s`].get(id);
+export const revisionOf = (item: RecordRef): number => recordFor(item)?.revision ?? 1;
+
+const NEWER_MS = 5_000;
+
+/** After a conflict, waits until the change that came first is known here as well. */
+function waitForNewer(item: RecordRef, revision: number): Promise<void> {
+  const isHere = () => (recordFor(item)?.revision ?? Infinity) > revision;
+  if (isHere()) return Promise.resolve();
+  return new Promise((resolve) => {
+    const finish = () => {
+      stop();
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(finish, NEWER_MS);
+    const stop = useData.subscribe(() => isHere() && finish());
+  });
+}
+
+export interface FieldEdit {
+  item: RecordRef;
+  /** The revision that was shown when the user started. */
+  base: number;
+  name: string;
+  label: string;
+  mine: string;
+  /** What the field holds now. */
+  theirs: () => string;
+  save: (base: number) => Promise<unknown>;
+  saveCopy?: () => void;
+}
+
+/** Changes one field. If someone else has changed it first, the user chooses. */
+export async function editField(field: FieldEdit): Promise<void> {
+  const { item, base, name, label, mine, save, saveCopy } = field;
+  try {
+    await save(base);
+    return;
+  } catch (error) {
+    if (!isConflict(error)) {
+      if (!isShared(rootOfItem(item))) throw error;
+      // The field goes back to what is saved, so what was typed is repeated here.
+      throw new Error(
+        `${messageOf(error)} Not saved, ${label.toLowerCase()} of “${name}”: ${mine}`,
+        { cause: error },
+      );
+    }
+  }
+  await waitForNewer(item, base);
+  const now = recordFor(item);
+  if (!now) throw new Error(`“${name}” was deleted, so your change was not saved: ${mine}`);
+  const { revision, updatedBy } = now;
+  askConflict({
+    id: `${item.id}:${label}`,
+    name,
+    who: personName(updatedBy),
+    parts: [{ id: 'field', label, mine, theirs: field.theirs() }],
+    resolve: (choices) => {
+      if (choices.field === 'mine') attempt(() => editField({ ...field, base: revision }));
+    },
+    ...(saveCopy && { saveCopy }),
+  });
+}
 
 // Workspaces
 
@@ -118,65 +204,101 @@ const placeIn = (parent: RecordRef) => {
 export const createFolder = (parent: RecordRef) =>
   askName('New folder', 'Create', '', async (name) => {
     const { projectId, folderId } = placeIn(parent);
-    const { id } = await unwrap(api.createFolder({ projectId, parentId: folderId, name }));
+    const { id } = await make({ kind: 'createFolder', projectId, parentId: folderId, name });
     useUi.setState({ revealed: id });
   });
 
 export const createRequest = (parent: RecordRef) =>
   attempt(async () => {
-    const place = { ...placeIn(parent), name: 'New request', content: emptyRequest() };
-    const { id } = await unwrap(api.createRequest(place));
-    useUi.setState({ revealed: id });
-    openRecord({ type: 'request', id });
+    const content = emptyRequest();
+    const made = await make({
+      ...{ kind: 'createRequest', ...placeIn(parent), name: 'New request', content },
+    });
+    useUi.setState({ revealed: made.id });
+    openRecord(made);
   });
 
-export const renameItem = (item: RecordRef, name: string) =>
-  askName(`Rename ${item.type}`, 'Rename', name, async (next) => {
-    await unwrap(api.renameItem({ item, name: next }));
+export const createDocument = (projectId: string) =>
+  askName('New document', 'Create', '', async (name) => {
+    const made = await make({ kind: 'createDocument', projectId, name, content: '' });
+    useUi.setState({ revealed: made.id });
+    openRecord(made);
   });
+
+export function renameItem(item: RecordRef, name: string): void {
+  const base = revisionOf(item);
+  askName(`Rename ${item.type}`, 'Rename', name, (next) =>
+    editField({
+      ...{ item, base, name, label: 'Name', mine: next },
+      theirs: () => {
+        const record = recordFor(item);
+        return record && 'name' in record ? record.name : '';
+      },
+      save: (revision) => edit({ kind: 'rename', item, base: revision, name: next }),
+    }),
+  );
+}
 
 export const duplicateItem = (item: RecordRef) =>
   attempt(async () => {
-    const copy = await unwrap(api.duplicateItem(item));
+    const copy = await make({ kind: 'duplicate', item });
     useUi.setState({ revealed: copy.id });
     openRecord(copy);
+    if (item.type === 'project') {
+      notify({ tone: 'info', message: `Made “${nameOfRoot(copy.id)}” in your projects.` });
+    }
   });
+
+/** Puts a document in one of our own projects, where nobody else changes it. */
+export const copyDocument = (documentId: string) =>
+  openDialog({ kind: 'save-document', documentId, tabId: null });
+
+/** Deletions that this user has started, whose tabs are closed here and not by `closeLostTabs`. */
+let deleting = 0;
 
 export const deleteItem = (item: RecordRef, name: string) =>
   attempt(async () => {
-    const deleted = await unwrap(api.deleteItem(item));
-    const ids = new Set(deleted.map((ref) => ref.id));
-    // Tabs with unsaved edits stay open, so nothing typed is lost.
-    const closing = useTabs
-      .getState()
-      .tabs.filter((tab) => tab.recordId !== null && ids.has(tab.recordId) && !isUnsaved(tab));
-    removeTabs(closing.map((tab) => tab.id));
-    notify({
-      tone: 'info',
-      message: `Deleted “${name}”`,
-      action: {
-        label: 'Undo',
-        run: () =>
-          attempt(async () => {
-            await unwrap(api.restoreItems(deleted));
-            useTabs.setState(({ tabs }) => ({
-              tabs: [...tabs, ...closing.filter((c) => !tabs.some((t) => t.id === c.id))],
-            }));
-          }),
-      },
-    });
+    const projectId = item.type === 'project' ? null : (rootOfItem(item) ?? null);
+    deleting += 1;
+    try {
+      const deleted = await edit({ kind: 'delete', item });
+      const ids = new Set(deleted.map((ref) => ref.id));
+      // Tabs with unsaved edits stay open, so nothing typed is lost.
+      const closing = useTabs
+        .getState()
+        .tabs.filter((tab) => tab.recordId !== null && ids.has(tab.recordId) && !isUnsaved(tab));
+      removeTabs(closing.map((tab) => tab.id));
+      notify({
+        tone: 'info',
+        message: `Deleted “${name}”`,
+        action: {
+          label: 'Undo',
+          run: () =>
+            attempt(async () => {
+              await edit({ kind: 'restore', projectId, items: deleted });
+              useTabs.setState(({ tabs }) => ({
+                tabs: [...tabs, ...closing.filter((c) => !tabs.some((t) => t.id === c.id))],
+              }));
+            }),
+        },
+      });
+    } finally {
+      deleting -= 1;
+    }
   });
 
 export function moveItem(item: RecordRef, parent: RecordRef | null, beforeId: string | null): void {
-  const move = () => attempt(() => unwrap(api.moveItem({ item, parent, beforeId })));
-  const target = parent ? projectOfItem(parent) : undefined;
-  if (target === projectOfItem(item)) move();
-  else confirmSecrets(target, placesInside(item), move);
+  const move = () => attempt(() => edit({ kind: 'move', item, parent, beforeId }));
+  const target = parent ? rootOfItem(parent) : undefined;
+  if (target === rootOfItem(item)) move();
+  else confirmSecrets([target], placesInside(item), move);
 }
 
 // Sharing
 
-export const openShare = (projectId: string) => openDialog({ kind: 'share', projectId });
+export const openShare = (rootId: string) => openDialog({ kind: 'share', rootId });
+
+export const openActivity = (rootId: string) => openPage('activity', rootId);
 
 export const copyText = (text: string) =>
   attempt(async () => {
@@ -184,55 +306,80 @@ export const copyText = (text: string) =>
     notify({ tone: 'info', message: 'Copied' });
   });
 
-export function leaveProject(projectId: string): void {
-  const name = getReady().projects.get(projectId)?.name;
+export function leaveRoot(rootId: string): void {
   openDialog({
     kind: 'confirm',
-    title: `Leave “${name}”?`,
-    message: 'It is removed from this computer. Its owner has to share it again to bring it back.',
+    title: `Leave “${nameOfRoot(rootId)}”?`,
+    message:
+      'It is removed from this computer. Its owner has to share it again to bring it back. Edits you have not saved stay open.',
     confirm: 'Leave',
-    run: () => attempt(() => unwrap(api.leaveProject({ projectId }))),
+    run: () => attempt(() => unwrap(api.leaveRoot({ rootId }))),
   });
 }
 
 let toldViewing = 'null';
 
-/** Tells people in a shared project which of its items is open here. */
+/** Tells people who can see the same project which of its items is open here. */
 function tellViewing(): void {
   const { tabs, activeTabId } = useTabs.getState();
   const tab = tabs.find(({ id }) => id === activeTabId);
-  const projectId = tab && projectOfOpenItem(tab);
-  const isShared = projectId && (isSharedByUs(projectId) || hostOf(projectId) !== null);
-  const item = isShared && tab.recordId ? { projectId, id: tab.recordId } : null;
+  const rootId = tab && tab.kind !== 'activity' ? rootOfOpenItem(tab) : undefined;
+  const isSeen = tab?.recordId && (isShared(rootId) || isShared(tab.recordId));
+  const item =
+    rootId && isSeen && tab.recordId
+      ? { rootId, id: tab.recordId, isEditing: isUnsaved(tab) }
+      : null;
   const text = JSON.stringify(item);
   if (text === toldViewing) return;
   toldViewing = text;
   attempt(() => unwrap(api.setViewing({ item })));
 }
 
-/** Closes tabs of shared items that their owner has removed, unless they hold unsaved edits. */
+/** Closes tabs of items that someone else has removed, unless they hold unsaved edits. */
 function closeLostTabs(before: Ready, now: Ready): void {
-  if (before.projects === now.projects && before.folders === now.folders) {
-    const isSame = before.requests === now.requests && before.examples === now.examples;
-    if (isSame && before.environments === now.environments) return;
-  }
-  const lost = useTabs.getState().tabs.filter((tab) => {
-    const projectId = projectOfOpenItem(tab, before);
-    return (
-      projectId !== undefined &&
-      hostOf(projectId, before) !== null &&
-      projectOfOpenItem(tab, now) === undefined &&
-      !isUnsaved(tab)
+  // When a workspace goes, its tabs are kept in case that is undone.
+  if (deleting > 0 || !now.workspaces.has(useTabs.getState().workspaceId ?? '')) return;
+  const lost = useTabs
+    .getState()
+    .tabs.filter(
+      (tab) =>
+        !isUnsaved(tab) &&
+        rootOfOpenItem(tab, before) !== undefined &&
+        rootOfOpenItem(tab, now) === undefined,
     );
-  });
   for (const { id } of lost) discardTab(id);
 }
+
+/** Tabs that are being saved. Their edits are brought up to date once that is done. */
+const saving = new Set<string>();
+
+/** Brings unsaved edits in line with what others have saved. */
+function followRecords(before: Ready, now: Ready): void {
+  if (before.requests === now.requests && before.documents === now.documents) return;
+  for (const tab of useTabs.getState().tabs) {
+    const record = recordOf(tab, now);
+    if (!record || saving.has(tab.id) || record === recordOf(tab, before)) continue;
+    const next = withLatest(tab, record);
+    if (next !== tab) replaceTab(next);
+  }
+}
+
+/** Documents can come from other people, so the whole address is shown before it opens. */
+export const openLinkFromDocument = (url: string) =>
+  openDialog({
+    kind: 'confirm',
+    title: 'Open this link in your browser?',
+    message: url,
+    confirm: 'Open link',
+    isSafe: true,
+    run: () => attempt(() => unwrap(api.openLink({ url }))),
+  });
 
 // Environments
 
 export const createEnvironment = (projectId: string) =>
   askName('New environment', 'Create', '', async (name) => {
-    const { id } = await unwrap(api.createEnvironment({ projectId, name }));
+    const { id } = await make({ kind: 'createEnvironment', projectId, name });
     chooseEnvironment(projectId, id);
     openPage('environment', id);
   });
@@ -249,7 +396,8 @@ export function chooseEnvironment(projectId: string, environmentId: string | nul
 
 /** Shows what choosing an item opens. The settings of projects and folders have a menu entry. */
 export function openRecord({ type, id }: RecordRef): void {
-  if (type === 'request' || type === 'example' || type === 'environment') {
+  const canOpen = type === 'request' || type === 'example' || type === 'document';
+  if (canOpen || type === 'environment') {
     openTab(newTab({ kind: type, recordId: id }));
   }
 }
@@ -291,34 +439,141 @@ export function discardTab(id: string): void {
   attempt(() => unwrap(api.releaseResponse({ tabId: id })));
 }
 
-const recordOf = (tab: { recordId: string | null }) => getReady().requests.get(tab.recordId ?? '');
+const requestOf = (tab: { recordId: string | null }) => getReady().requests.get(tab.recordId ?? '');
+const recordOf = (
+  { kind, recordId }: SavedTab,
+  { requests, documents }: Ready = getReady(),
+): RequestRecord | DocumentRecord | undefined =>
+  kind === 'document'
+    ? documents.get(recordId ?? '')
+    : kind === 'request'
+      ? requests.get(recordId ?? '')
+      : undefined;
 
 export function editRequest(tabId: string, changes: Partial<RequestContent>): void {
   const tab = getTab(tabId);
-  if (tab) updateTab(tabId, withEdit(tab, recordOf(tab), changes));
+  if (tab) replaceTab(withEdit(tab, requestOf(tab), changes));
 }
 
-/** Saves the edits in a tab. Asks for a name and place if the request is new. */
+export function editDocument(tabId: string, text: string): void {
+  const tab = getTab(tabId);
+  if (tab) replaceTab(withText(tab, getReady().documents.get(tab.recordId ?? ''), text));
+}
+
+/** Everyone who will see what is saved to this record. */
+const rootsOf = (record: RequestRecord | DocumentRecord): string[] =>
+  [record.projectId, record.id].filter((id) => id !== null);
+
+/** Saves the edits in a tab. Asks for a name and place if there is nothing to save them to. */
 export function saveTab(tabId: string, then?: () => void): void {
   const tab = getTab(tabId);
-  if (tab?.kind !== 'request') return;
+  if (!tab || (tab.kind !== 'request' && tab.kind !== 'document')) return;
   const record = recordOf(tab);
-  // Only its owner can change a shared request, so a copy is saved instead.
-  if (!record || hostOf(record.projectId) !== null) {
-    openDialog({ kind: 'save-request', tabId, ...(then && { then }) });
-    return;
+  // Without the right to change it, a copy is saved instead.
+  if (!record || !canEdit(record.projectId ?? record.id)) return saveCopy(tabId, then);
+  if (!isUnsaved(tab)) return then?.();
+  if (conflictsOf(tab, record).length > 0)
+    return resolveConflicts(tabId, () => saveTab(tabId, then));
+  const places =
+    'content' in record
+      ? hasSecretText(tab.text ?? '') && !hasSecretText(record.content)
+        ? ['Text']
+        : []
+      : newPlaces(contentOf(record), tabContent(tab, record));
+  confirmSecrets(rootsOf(record), places, () => attempt(() => saveEdits(tabId, then)));
+}
+
+export function saveCopy(tabId: string, then?: () => void): void {
+  const tab = getTab(tabId);
+  if (!tab) return;
+  const next = then && { then };
+  if (tab.kind === 'document') {
+    openDialog({ kind: 'save-document', documentId: tab.recordId, tabId, ...next });
+  } else openDialog({ kind: 'save-request', tabId, ...next });
+}
+
+async function saveEdits(tabId: string, then?: () => void): Promise<void> {
+  const tab = getTab(tabId);
+  const record = tab && recordOf(tab);
+  if (!tab || !record || saving.has(tabId)) return;
+  const base = tab.draftBaseRevision ?? record.revision;
+  const { id } = record;
+  const type = 'content' in record ? 'document' : 'request';
+  saving.add(tabId);
+  try {
+    if ('content' in record) {
+      const content = tab.text ?? record.content;
+      await edit({ kind: 'updateDocument', id, base, content });
+      settleEdits(tabId, { textBase: content });
+    } else {
+      const draft = tabContent(tab, record);
+      const fields = changedFields(contentOf(record), draft);
+      const changes = Object.fromEntries(fields.map((field) => [field, draft[field]]));
+      await edit({ kind: 'updateRequest', id, base, changes });
+      settleEdits(tabId, { draftBase: draft });
+    }
+  } catch (error) {
+    saving.delete(tabId);
+    if (!isConflict(error)) throw error;
+    await waitForNewer({ type, id }, base);
+    settleEdits(tabId, {});
+    const now = getTab(tabId);
+    if (!now) return;
+    if (conflictsOf(now, recordOf(now)).length > 0) {
+      resolveConflicts(tabId, () => saveTab(tabId, then));
+      return;
+    }
+    throw new Error(
+      'Someone else saved a change at the same moment. Your edits are still here. Save again.',
+      { cause: error },
+    );
+  } finally {
+    saving.delete(tabId);
   }
-  const { draft } = tab;
-  if (!draft) return;
-  const before = contentOf(record);
-  const save = async () => {
-    const fields = changedFields(before, draft);
-    const changes = Object.fromEntries(fields.map((field) => [field, draft[field]]));
-    await unwrap(api.updateRequest({ id: record.id, changes }));
-    settleDraft(tabId, draft);
-    then?.();
-  };
-  confirmSecrets(record.projectId, newPlaces(before, draft), () => attempt(save));
+  then?.();
+}
+
+/** After saving, keeps only what was typed since, based on what is saved now. */
+function settleEdits(tabId: string, base: Pick<Partial<SavedTab>, 'draftBase' | 'textBase'>): void {
+  const tab = getTab(tabId);
+  const record = tab && recordOf(tab);
+  if (!record || !isUnsaved(tab)) return;
+  replaceTab(withLatest({ ...tab, ...base }, record));
+}
+
+/** Shows both versions of everything that this user and someone else have changed. */
+export function resolveConflicts(tabId: string, then?: () => void): void {
+  const tab = getTab(tabId);
+  const record = tab && recordOf(tab);
+  if (!record) return;
+  const draft = 'content' in record ? undefined : tabContent(tab, record);
+  const parts = conflictsOf(tab, record).map((id) => ({
+    id,
+    label: fieldLabel(id),
+    mine: draft ? describePart(draft, id) : (tab.text ?? ''),
+    theirs: 'content' in record ? record.content : describePart(contentOf(record), id),
+  }));
+  askConflict({
+    ...{ id: tabId, name: record.name, who: personName(record.updatedBy), parts, canWait: true },
+    resolve: (choices) => {
+      const current = getTab(tabId);
+      if (!current) return;
+      // What was compared is the new base. Anything newer is found again as a conflict.
+      if ('content' in record) {
+        const text = choices.content === 'mine' ? current.text : record.content;
+        replaceTab({ ...current, text, textBase: record.content });
+      } else if (current.draft && current.draftBase) {
+        let next = { base: current.draftBase, draft: current.draft };
+        for (const { id } of parts) {
+          next = settle(next, contentOf(record), id, choices[id] ?? 'mine');
+        }
+        replaceTab({ ...current, draft: next.draft, draftBase: next.base });
+      }
+      settleEdits(tabId, {});
+      then?.();
+    },
+    saveCopy: () => saveCopy(tabId),
+  });
 }
 
 export async function saveNewRequest(
@@ -328,23 +583,27 @@ export async function saveNewRequest(
 ): Promise<void> {
   const tab = getTab(tabId);
   if (!tab) return;
-  const content = tabContent(tab, recordOf(tab));
-  const { id } = await unwrap(api.createRequest({ ...place, name, content }));
+  const content = tabContent(tab, requestOf(tab));
+  const { id } = await make({ kind: 'createRequest', ...place, name, content });
   updateTab(tabId, { recordId: id });
   useUi.setState({ revealed: id });
-  settleDraft(tabId, content);
+  settleEdits(tabId, { draftBase: content });
 }
 
-/** Clears the draft, unless more was typed while it was being saved. */
-function settleDraft(tabId: string, saved: RequestContent): void {
-  const tab = getTab(tabId);
-  if (!tab?.draft) return;
-  const isSame = changedFields(saved, tab.draft).length === 0;
-  const revision = recordOf(tab)?.revision ?? null;
-  updateTab(
-    tabId,
-    isSame ? { draft: null, draftBaseRevision: null } : { draftBaseRevision: revision },
-  );
+/** Saves the text of a tab, or a document as it is, as a new document. */
+export async function saveNewDocument(
+  { documentId, tabId }: { documentId: string | null; tabId: string | null },
+  name: string,
+  projectId: string,
+): Promise<void> {
+  const tab = tabId === null ? undefined : getTab(tabId);
+  const content = tab?.text ?? getReady().documents.get(documentId ?? '')?.content ?? '';
+  const made = await make({ kind: 'createDocument', projectId, name, content });
+  useUi.setState({ revealed: made.id });
+  if (tab?.text !== undefined && tab.text !== null) {
+    updateTab(tab.id, { recordId: made.id });
+    settleEdits(tab.id, { textBase: content });
+  } else openRecord(made);
 }
 
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
@@ -366,10 +625,17 @@ async function loadTabs(workspaceId: string): Promise<void> {
     const id = recordId ?? '';
     if (kind === 'settings' || kind === 'globals') return true;
     if (kind === 'cookies' || kind === 'network') return true;
+    if (kind === 'activity') return ready.projects.has(id) || ready.documents.has(id);
     return ready[`${kind}s`].has(id);
   };
   // Skip tabs whose record is gone, unless they hold unsaved edits.
-  const usable = tabs.filter((tab) => tab.draft !== null || exists(tab));
+  const usable = tabs
+    .filter((tab) => tab.draft !== null || tab.text !== null || exists(tab))
+    .map((tab) => {
+      // Others may have saved something since these edits were made.
+      const record = recordOf(tab);
+      return record ? withLatest(tab, record) : tab;
+    });
   const active = usable.find((tab) => tab.id === activeTabId) ?? usable.at(-1);
   useTabs.setState({ workspaceId, tabs: usable, activeTabId: active?.id ?? null });
 }
@@ -388,7 +654,10 @@ export async function followTabs(): Promise<void> {
   });
   useData.subscribe(({ ready }, { ready: before }) => {
     if (!ready) return;
-    if (before) closeLostTabs(before, ready);
+    if (before) {
+      closeLostTabs(before, ready);
+      followRecords(before, ready);
+    }
     tellViewing();
     const { id } = activeWorkspace(ready);
     if (id === useTabs.getState().workspaceId) return;
@@ -405,12 +674,12 @@ export function send(tabId: string): void {
   const tab = getTab(tabId);
   const { responses, workspaceId } = useTabs.getState();
   if (tab?.kind !== 'request' || !workspaceId || responses[tabId]?.status === 'sending') return;
-  const request = tabContent(tab, recordOf(tab));
+  const request = tabContent(tab, requestOf(tab));
   const sendId = crypto.randomUUID();
   const previous = responses[tabId];
   setResponse(tabId, { status: 'sending', sendId, startedAt: Date.now() });
 
-  const requestId = recordOf(tab)?.id ?? null;
+  const requestId = requestOf(tab)?.id ?? null;
   unwrap(
     api.send({ sendId, tabId, workspaceId, requestId, projectId: projectOfTab(tab), request }),
   ).then(
@@ -455,19 +724,20 @@ export function saveAsExample(
   request: RequestContent,
   response: { headers: HeaderList; body: Uint8Array },
 ): void {
-  const record = recordOf(getTab(tabId) ?? { recordId: null });
+  const record = requestOf(getTab(tabId) ?? { recordId: null });
   if (!record) {
     notify({ tone: 'info', message: 'Save the request first. Examples are kept with it.' });
     return;
   }
-  if (hostOf(record.projectId) !== null) {
+  if (!canEdit(record.projectId)) {
     notify({
       tone: 'info',
-      message: 'Only the owner can add examples here. Save a copy of the request first.',
+      message:
+        'You cannot add examples here now, because you can only view it or its owner is offline. Save a copy of the request first.',
     });
     return;
   }
-  const places = isSharedByUs(record.projectId)
+  const places = isShared(record.projectId)
     ? [
         ...findInRequest(request),
         ...findInResponse(response.headers, new TextDecoder().decode(response.body)),
@@ -497,9 +767,12 @@ export const openHistoryEntry = (id: string) =>
 
 const isDialogOpen = () => {
   const { lan } = getReady();
-  const { dialog, isNameSkipped } = useUi.getState();
+  const { dialog, conflicts, isNameSkipped } = useUi.getState();
   return (
-    dialog !== undefined || lan.joining !== null || (lan.device.name === null && !isNameSkipped)
+    dialog !== undefined ||
+    conflicts.length > 0 ||
+    lan.joining !== null ||
+    (lan.device.name === null && !isNameSkipped)
   );
 };
 
@@ -603,7 +876,7 @@ export function listPlaces(): {
       ...inside(projectId, f.id, depth + 1),
     ]);
   const own = [...ready.projects.values()].filter(
-    (p) => p.workspaceId === workspaceId && p.hostPeerId === null,
+    (p) => p.workspaceId === workspaceId && canEdit(p.id),
   );
   return inOrder(own).flatMap((p) => [
     { id: p.id, projectId: p.id, folderId: null, label: p.name },

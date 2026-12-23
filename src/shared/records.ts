@@ -61,6 +61,22 @@ export const exampleSchema = named.extend({
 });
 export type Example = z.infer<typeof exampleSchema>;
 
+export const MAX_DOCUMENT = 1_000_000;
+export const documentContentSchema = z
+  .string()
+  .max(MAX_DOCUMENT, 'A document can hold up to 1 million characters. Split it into several.');
+
+/** A page of Markdown. */
+export const documentSchema = named.extend({
+  /** Null if someone shares only this document with us, without its project. */
+  projectId: z.uuid().nullable(),
+  /** Set only in that case, like the next one. In a project, the project tells. */
+  hostPeerId: z.uuid().nullable(),
+  workspaceId: z.uuid().nullable(),
+  content: documentContentSchema,
+});
+export type DocumentRecord = z.infer<typeof documentSchema>;
+
 export const environmentSchema = named.extend({ projectId: z.uuid() });
 export type Environment = z.infer<typeof environmentSchema>;
 
@@ -109,6 +125,7 @@ export const recordChangeSchema = z.discriminatedUnion('recordType', [
   change('folder', folderSchema),
   change('request', requestSchema),
   change('example', exampleSchema),
+  change('document', documentSchema),
   change('environment', environmentSchema),
   change('variable', variableSchema),
 ]);
@@ -116,7 +133,7 @@ export type RecordChange = z.infer<typeof recordChangeSchema>;
 export type RecordTypeName = RecordChange['recordType'];
 
 export const recordRefSchema = z.strictObject({
-  type: z.enum(['project', 'folder', 'request', 'example', 'environment', 'variable']),
+  type: z.enum(['project', 'folder', 'request', 'example', 'document', 'environment', 'variable']),
   id: z.uuid(),
 });
 export type RecordRef = z.infer<typeof recordRefSchema>;
@@ -127,6 +144,7 @@ export const librarySchema = z.object({
   folders: z.array(folderSchema),
   requests: z.array(requestSchema),
   examples: z.array(exampleSchema),
+  documents: z.array(documentSchema),
   environments: z.array(environmentSchema),
   variables: z.array(variableSchema),
   localVariables: z.array(localVariableSchema),
