@@ -7,7 +7,7 @@ import {
   variableKeySchema,
   variableSchema,
 } from '../records.ts';
-import { requestContentSchema } from '../requests.ts';
+import { requestDataSchema, scriptSchema } from '../requests.ts';
 
 /**
  * A project outside the database. Every import makes one, and every export is made from one.
@@ -18,7 +18,7 @@ import { requestContentSchema } from '../requests.ts';
 /** Passwords and tokens by their `secretId`. */
 export type Secrets = Map<string, string>;
 
-export const scriptsSchema = z.object({ preRequest: z.string(), test: z.string() });
+export const scriptsSchema = z.object({ preRequest: scriptSchema, test: scriptSchema });
 export type Scripts = z.infer<typeof scriptsSchema>;
 export const noScripts: Scripts = { preRequest: '', test: '' };
 
@@ -35,7 +35,7 @@ export type TreeVariable = z.infer<typeof treeVariableSchema>;
 
 export const treeExampleSchema = z.object({
   name: recordNameSchema,
-  request: requestContentSchema,
+  request: requestDataSchema,
   status: z.number().int(),
   statusText: z.string(),
   headers: headerListSchema,
@@ -49,7 +49,7 @@ export const treeRequestSchema = z.object({
   /** Only for links from documents. The project it is put in makes its own. */
   id: z.uuid(),
   name: recordNameSchema,
-  content: requestContentSchema,
+  content: requestDataSchema,
   scripts: scriptsSchema,
   examples: z.array(treeExampleSchema),
 });

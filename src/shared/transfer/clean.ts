@@ -1,5 +1,5 @@
 import type { Auth, SecretText } from '../auth.ts';
-import type { Body, FileRef, RequestContent } from '../requests.ts';
+import type { Body, FileRef, RequestData } from '../requests.ts';
 import { fileNameOf } from './tree.ts';
 
 type ChangeId = (id: string) => string;
@@ -26,7 +26,7 @@ export function safeAuth(auth: Auth, change: ChangeId): Auth {
 }
 
 /** The same request, with other IDs for its secrets and files, and no path in a file name. */
-export function safeContent(content: RequestContent, change: ChangeId): RequestContent {
+export function safeContent(content: RequestData, change: ChangeId): RequestData {
   const file = (ref: FileRef | null): FileRef | null =>
     ref && { fileId: change(ref.fileId), fileName: fileNameOf(ref.fileName) };
   const body = (source: Body): Body => {

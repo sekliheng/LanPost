@@ -127,6 +127,15 @@ export const variablesInScope = <T extends VariableLike>(
         (v.scope === 'environment' && v.environmentId === environmentId)),
   );
 
+/** Adds what scripts made on this computer. A variable that is in the table comes first. */
+export function addScriptValues(
+  scopes: Scopes,
+  scope: 'environment' | 'project',
+  entries: Iterable<readonly [string, VariableValue]>,
+): Scopes {
+  return { ...scopes, [scope]: new Map([...entries, ...(scopes[scope] ?? [])]) };
+}
+
 /** If a name appears twice in one scope, the last one counts. */
 export function buildScopes<T extends VariableLike>(
   variables: readonly T[],

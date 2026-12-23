@@ -1,12 +1,12 @@
 import { emptyAuth } from '../auth.ts';
 import {
-  emptyRequest,
+  emptyRequestData,
   newFormRow,
   newRow,
   type Body,
   type FormRow,
   type RawLanguage,
-  type RequestContent,
+  type RequestData,
 } from '../requests.ts';
 import { paramsFromUrl, pathVariablesFromUrl } from '../url.ts';
 import { ImportError, Report } from './report.ts';
@@ -222,7 +222,7 @@ function formRows(text: string) {
 }
 
 /** Turns a curl command into a request. Nothing is run. */
-export function readCurl(source: string, secrets: Secrets, report: Report): RequestContent {
+export function readCurl(source: string, secrets: Secrets, report: Report): RequestData {
   const { words, rest } = splitCommand(source.replace(/^\s*\$\s+/, ''));
   if (!/^curl(?:\.exe)?$/i.test(words[0] ?? '')) {
     throw new ImportError('This is not a cURL command. It should start with “curl”.');
@@ -236,7 +236,7 @@ export function readCurl(source: string, secrets: Secrets, report: Report): Requ
   if (first === undefined) throw new ImportError('This command has no URL.');
   for (const url of others) report.skipped('More than one URL. Only the first was used.', url);
 
-  const request = emptyRequest();
+  const request = emptyRequestData();
   const headers = all('header').flatMap((line) => {
     const colon = line.indexOf(':');
     if (colon > 0) {
@@ -327,7 +327,7 @@ function decodeBasic(encoded: string): string | undefined {
 
 function readBody(
   given: Given,
-  headers: RequestContent['headers'],
+  headers: RequestData['headers'],
   report: Report,
 ): { body: Body; text: string } {
   const file = (path: string) => {

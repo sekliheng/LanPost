@@ -100,9 +100,21 @@ Newest last. Each entry says what was chosen and why.
 76. **Every import and export goes through one project tree** (`src/shared/transfer/tree.ts`). A format only has to be turned into that tree or made from it. The converters are our own, so everything they cannot keep goes in the report. Only YAML uses a library, `yaml`.
 77. **Files are read in a worker**, with limits on size (100 MB), time and memory. Nothing is saved until the user has seen the report and confirms. An import is then saved whole or not at all.
 78. **Secrets travel beside the tree, never in it.** An export has none unless the user ticks the box, and never has file paths. Restoring always makes a new project, with new IDs for everything.
-79. **Imported scripts are stored but not in the records**, so they are not shared over the network. They are kept when a project is duplicated or exported. Nothing runs them until phase 7.
+79. **Imported scripts are stored but not in the records**, so they are not shared over the network. They are kept when a project is duplicated or exported. Nothing runs them until phase 7. _Changed in phase 7: see 87._
 80. **A Postman environment goes in a project the user chooses.** Postman globals become global variables; a name that is already in use is added turned off.
 81. **cURL: redirects are followed even without `-L`**, as in every new request here. A command without a password or token gets "No auth", so it does not inherit one. Pasting in the URL field fills an empty tab, and otherwise opens a new one.
 82. **Generated code has variables filled in, but secrets by name** (`{{token}}`), unless the user asks for them.
 83. **API docs are one HTML file without scripts** that loads nothing. They never contain secrets. In the app, the frame may be reached by the app (`allow-same-origin`) so that links in the page work; scripts and forms in it stay blocked.
 84. **The package holds only the built app.** `npm run test:package` fails if anything else gets in. Until phase 6, source code and docs were packed by mistake.
+
+## Phase 7
+
+85. **Each script gets a fresh QuickJS engine, in a worker** that lasts for one send or run. Only JSON text goes in and out, and what comes out is checked with zod. An engine that had to be stopped is thrown away whole, because it cannot always tidy up.
+86. **Assertions are Chai's `expect`**, loaded inside the sandbox. Everything else in `pm` is our own. Unknown names give an error rather than `undefined`, so an imported script never passes by accident.
+87. **Scripts are normal fields of projects, folders and requests.** They are shared, merged and logged like other fields. The LAN protocol is now version 3, so both computers need this version.
+88. **Approval is for the exact text of a script, on this computer.** Text typed here is trusted; text from a file or another person is not, and stays so after a local edit until it is approved. The import dialog can trust a whole file.
+89. **What scripts save stays local.** An existing variable gets a value on this computer. A new name is kept beside the project, not in it, and encrypted if it looks secret. Global variables are local already, so scripts create real ones.
+90. **Pre-request scripts see the request before variables are filled in**, and not the auth headers. Test scripts see what was sent.
+91. **Project and folder scripts save as you type.** In a shared project, one that seems to hold a secret waits until the user agrees.
+92. **A run belongs to its tab.** Closing the tab, or changing workspace, stops it and forgets the results. Runs are not in the history, and response bodies are not kept.
+93. **A run reads its requests and scripts once, at the start**, so edits made meanwhile do not change it halfway. The limit is 50,000 requests.

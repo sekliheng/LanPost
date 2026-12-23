@@ -1,5 +1,6 @@
 import { createContext, useContext, useMemo } from 'react';
 import {
+  addScriptValues,
   buildScopes,
   dynamicDescriptions,
   scopeLabels,
@@ -20,11 +21,12 @@ export const useVariables = () => useContext(VariablesContext);
 export function useVariableSet(projectId: string | null, environmentId?: string): VariableSet {
   const variables = useReady((s) => s.variables);
   const localVariables = useReady((s) => s.localVariables);
+  const scripted = useReady((s) => s.scriptVariables);
   const chosen = useReady((s) => (projectId ? s.settings.activeEnvironments[projectId] : null));
   const environment = environmentId ?? chosen ?? null;
   return useMemo(() => {
     const list = variablesInScope(variables.values(), { projectId, environmentId: environment });
-    const scopes = buildScopes(
+    let scopes = buildScopes(
       list.sort((a, b) => a.position - b.position),
       ({ id, isSecret, value }) => {
         const local = localVariables.get(id);
@@ -32,8 +34,19 @@ export function useVariableSet(projectId: string | null, environmentId?: string)
         return local?.kind === 'plain' ? local.value : value;
       },
     );
+    for (const [scope, id] of [
+      ['environment', environment],
+      ['project', projectId],
+    ] as const) {
+      const made = scripted.get(id ?? '') ?? [];
+      scopes = addScriptValues(
+        scopes,
+        scope,
+        made.map(({ key, value }) => [key, { value: value ?? HIDDEN, isSecret: value === null }]),
+      );
+    }
     return new VariableSet(scopes);
-  }, [variables, localVariables, projectId, environment]);
+  }, [variables, localVariables, scripted, projectId, environment]);
 }
 
 export interface VariableInfo {
@@ -96,6 +109,7 @@ export function projectOfTab({ kind, recordId, projectId }: Tab): string | null 
     document: () => documents.get(id)?.projectId,
     activity: () => id,
     docs: () => id,
+    runner: () => (projects.has(id) ? id : folders.get(id)?.projectId),
     environment: () => environments.get(id)?.projectId,
     globals: () => null,
     cookies: () => null,

@@ -9,7 +9,7 @@ import { hostOf, useIsShared } from '../lib/sharing.ts';
 import { activeWorkspace, inOrder, useReady } from '../stores/data.ts';
 import { closeDialog, useUi } from '../stores/ui.ts';
 import { ReportList } from './ReportList.tsx';
-import { Button, inputStyle, Modal } from './ui.tsx';
+import { Button, Checkbox, inputStyle, Modal } from './ui.tsx';
 
 interface Done {
   title: string;
@@ -95,10 +95,10 @@ export function ImportDialog() {
           forget();
           closeDialog();
         }}
-        onImport={(workspaceId, projectId) =>
+        onImport={(workspaceId, projectId, isTrusted) =>
           run('Importing…', async () => {
             const { importId, name, kind, report, counts } = preview;
-            const input = { importId, workspaceId, projectId };
+            const input = { importId, workspaceId, projectId, isTrusted };
             const { item, turnedOff } = await unwrap(api.confirmImport(input));
             const views = { project: 'projects', environment: 'environments' } as const;
             if (kind !== 'globals') useUi.setState({ sidebarView: views[kind] });
@@ -198,9 +198,10 @@ function PreviewStep({
   failure: React.ReactNode;
   isBusy: boolean;
   onCancel: () => void;
-  onImport: (workspaceId: string, projectId: string | null) => void;
+  onImport: (workspaceId: string, projectId: string | null, isTrusted: boolean) => void;
 }) {
-  const { kind, name, format, fileName, counts, report } = preview;
+  const { kind, name, format, fileName, counts, report, hasScripts } = preview;
+  const [isTrusted, setTrusted] = useState(false);
   const workspace = useReady(activeWorkspace);
   const all = useReady((s) => s.projects);
   // An import can only go in a project of our own.
@@ -245,6 +246,22 @@ function PreviewStep({
             secret variables.
           </p>
         )}
+        {hasScripts && (
+          <label className="flex items-start gap-2">
+            <Checkbox
+              label="I trust the scripts in this file"
+              className="mt-0.5"
+              checked={isTrusted}
+              onChange={(event) => setTrusted(event.target.checked)}
+            />
+            <span>
+              I trust the scripts in this file
+              <span className="block text-xs text-muted">
+                Otherwise you are shown each script before it runs for the first time.
+              </span>
+            </span>
+          </label>
+        )}
         <ReportList entries={report} />
         {report.length === 0 && <p className="text-muted">Everything in it can be imported.</p>}
         {failure}
@@ -255,7 +272,9 @@ function PreviewStep({
           variant="primary"
           autoFocus
           disabled={isBusy || needsProject}
-          onClick={() => onImport(workspace.id, kind === 'environment' ? projectId : null)}
+          onClick={() =>
+            onImport(workspace.id, kind === 'environment' ? projectId : null, isTrusted)
+          }
         >
           {isBusy ? 'Importing…' : 'Import'}
         </Button>

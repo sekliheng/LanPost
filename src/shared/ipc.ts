@@ -19,10 +19,24 @@ import {
   recordChangeSchema,
   recordNameSchema,
   recordRefSchema,
+  scriptVariableSchema,
   variableSchema,
   workspaceSchema,
 } from './records.ts';
-import { fileRefSchema, requestContentSchema } from './requests.ts';
+import {
+  fileRefSchema,
+  requestContentSchema,
+  requestDataSchema,
+  scriptSchema,
+} from './requests.ts';
+import {
+  dataPreviewSchema,
+  runExportSchema,
+  runOptionsSchema,
+  runResultSchema,
+  runStateSchema,
+} from './runner.ts';
+import { scriptToApproveSchema } from './scripts.ts';
 import { settingsSchema } from './settings.ts';
 import { savedTabsSchema } from './tabs.ts';
 import { codeTargetSchema } from './transfer/code.ts';
@@ -37,7 +51,15 @@ const byPeer = z.strictObject({ peerId: z.uuid() });
 const withRole = z.strictObject({ rootId: z.uuid(), role: roleSchema });
 const byRootAndPeer = z.strictObject({ rootId: z.uuid(), peerId: z.uuid() });
 
+const byRun = z.strictObject({ runId: z.uuid() });
+
 const report = z.array(reportEntrySchema);
+
+/** Nothing was sent, because the user has to look at these first. */
+const needsApproval = z.object({
+  status: z.literal('approval'),
+  scripts: z.array(scriptToApproveSchema),
+});
 
 const oauthInput = { auth: oauth2Schema, projectId: z.uuid().nullable() };
 
@@ -71,6 +93,7 @@ export const importPreviewSchema = z.object({
     documents: z.number(),
     variables: z.number(),
   }),
+  hasScripts: z.boolean(),
   report,
 });
 export type ImportPreview = z.infer<typeof importPreviewSchema>;
@@ -134,6 +157,11 @@ export const ipcContract = {
     input: z.strictObject({ id: z.uuid(), value: variableSchema.shape.value.nullable() }),
     output: noAnswer,
   },
+  /** Removes a variable that a script made here. */
+  'variables:deleteScripted': {
+    input: z.strictObject({ ownerId: z.uuid(), key: z.string().max(200) }),
+    output: noAnswer,
+  },
   /** For showing or editing a secret on this computer. */
   'variables:reveal': { input: byId, output: z.string().nullable() },
 
@@ -141,7 +169,7 @@ export const ipcContract = {
     input: z.strictObject({
       requestId: z.uuid(),
       name: recordNameSchema,
-      request: requestContentSchema,
+      request: requestDataSchema,
       responseId: z.uuid(),
     }),
     output: z.array(recordRefSchema),
@@ -162,11 +190,41 @@ export const ipcContract = {
       requestId: z.uuid().nullable(),
       /** For a request that is not saved yet. */
       projectId: z.uuid().nullable(),
+      /** For scripts, and to name it when asking about them. */
+      name: z.string().max(200),
       request: requestContentSchema,
     }),
-    output: sendResultSchema,
+    output: z.discriminatedUnion('status', [
+      z.object({ status: z.literal('sent'), result: sendResultSchema }),
+      needsApproval,
+    ]),
   },
   'http:cancel': { input: z.strictObject({ sendId: z.uuid() }), output: noAnswer },
+  /** Allows exactly these texts to run from now on. */
+  'scripts:approve': {
+    input: z.strictObject({ sources: z.array(scriptSchema).max(100_000) }),
+    output: noAnswer,
+  },
+
+  'runner:start': {
+    input: z.strictObject({ runId: z.uuid(), options: runOptionsSchema }),
+    output: z.discriminatedUnion('status', [
+      z.object({ status: z.literal('started'), total: z.number().int() }),
+      needsApproval,
+    ]),
+  },
+  'runner:stop': { input: byRun, output: noAnswer },
+  /** Stops it, and forgets the results. */
+  'runner:release': { input: byRun, output: noAnswer },
+  /** Asks for a CSV or JSON file. Null if the user cancelled. */
+  'runner:chooseData': { input: nothing, output: dataPreviewSchema.nullable() },
+  'runner:forgetData': { input: z.strictObject({ dataId: z.uuid() }), output: noAnswer },
+  /** Asks where to save. Returns the file name, or null if the user cancelled. */
+  'runner:export': {
+    input: byRun.extend({ format: runExportSchema }),
+    output: z.string().nullable(),
+  },
+
   'oauth:getToken': {
     input: z.strictObject({ flowId: z.uuid(), verifyTls: z.boolean(), ...oauthInput }),
     output: oauthStatusSchema,
@@ -223,6 +281,8 @@ export const ipcContract = {
       workspaceId: z.uuid(),
       /** Where an environment goes. */
       projectId: z.uuid().nullable(),
+      /** Lets the scripts in the file run without asking. */
+      isTrusted: z.boolean(),
     }),
     output: z.object({
       item: recordRefSchema.nullable(),
@@ -246,7 +306,7 @@ export const ipcContract = {
     input: z.strictObject({
       requestId: z.uuid().nullable(),
       projectId: z.uuid().nullable(),
-      request: requestContentSchema,
+      request: requestDataSchema,
       target: codeTargetSchema,
       withSecrets: z.boolean(),
     }),
@@ -354,6 +414,19 @@ export const appEventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('settings'), settings: settingsSchema }),
   z.object({ type: z.literal('history'), workspaceId: z.uuid() }),
   z.object({ type: z.literal('localVariable'), variable: localVariableSchema }),
+  /** All variables that scripts made for one environment or project. */
+  z.object({
+    type: z.literal('scriptVariables'),
+    ownerId: z.uuid(),
+    variables: z.array(scriptVariableSchema),
+  }),
+  /** New results of a run, and how it stands. */
+  z.object({
+    type: z.literal('run'),
+    runId: z.uuid(),
+    state: runStateSchema,
+    results: z.array(runResultSchema),
+  }),
   z.object({ type: z.literal('cookies'), workspaceId: z.uuid() }),
   z.object({ type: z.literal('lan'), state: lanStateSchema }),
   z.object({ type: z.literal('notice'), tone: z.enum(['info', 'error']), message: z.string() }),

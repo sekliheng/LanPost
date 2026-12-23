@@ -1,5 +1,5 @@
 import type { Auth, SecretText } from '../auth.ts';
-import type { Body, FormRow, RequestContent, Row } from '../requests.ts';
+import type { Body, FormRow, RequestData, Row } from '../requests.ts';
 import { defaultRequestSettings } from '../requests.ts';
 import { splitUrl } from '../url.ts';
 import { textFromBase64 } from './postmanImport.ts';
@@ -110,7 +110,7 @@ const contentOf = ({
   pathVariables,
   body,
   description,
-}: RequestContent) => ({
+}: RequestData) => ({
   method,
   header: headers.map(rowOf),
   url: urlOf(url, params, pathVariables),
@@ -125,11 +125,7 @@ const rowOf = ({ key, value, enabled, description }: Row) => ({
   ...(!enabled && { disabled: true }),
 });
 
-function urlOf(
-  raw: string,
-  params: readonly Row[],
-  pathVariables: RequestContent['pathVariables'],
-) {
+function urlOf(raw: string, params: readonly Row[], pathVariables: RequestData['pathVariables']) {
   const { base, query, fragment } = splitUrl(raw);
   const [, protocol, address = ''] = /^(?:([a-z][a-z0-9+.-]*):\/\/)?(.*)$/is.exec(base) ?? [];
   const slash = address.indexOf('/');

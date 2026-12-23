@@ -8,7 +8,7 @@ import {
   variableKeySchema,
   variableSchema,
 } from './records.ts';
-import { requestContentSchema } from './requests.ts';
+import { requestContentSchema, requestDataSchema, scriptSchema } from './requests.ts';
 
 const projectId = z.uuid();
 const revision = z.number().int().positive();
@@ -53,7 +53,7 @@ export const editSchema = z.discriminatedUnion('kind', [
     kind: z.literal('createExample'),
     requestId: z.uuid(),
     name: recordNameSchema,
-    request: requestContentSchema,
+    request: requestDataSchema,
     status: z.number().int(),
     statusText: z.string().max(1_000),
     headers: headerListSchema,
@@ -77,6 +77,12 @@ export const editSchema = z.discriminatedUnion('kind', [
     item: z.strictObject({ type: z.enum(['project', 'folder']), id: z.uuid() }),
     base: revision,
     auth: authSchema,
+  }),
+  z.strictObject({
+    kind: z.literal('updateScripts'),
+    item: z.strictObject({ type: z.enum(['project', 'folder']), id: z.uuid() }),
+    base: revision,
+    changes: z.strictObject({ preRequestScript: scriptSchema, testScript: scriptSchema }).partial(),
   }),
   z.strictObject({
     kind: z.literal('updateVariable'),

@@ -1,6 +1,6 @@
 import type { Auth, SecretText } from '../../shared/auth.ts';
 import type { HeaderList } from '../../shared/records.ts';
-import type { RequestContent } from '../../shared/requests.ts';
+import type { RequestData } from '../../shared/requests.ts';
 import { Resolver } from '../../shared/resolveRequest.ts';
 import { splitUrl } from '../../shared/url.ts';
 import type { VariableProblem } from '../../shared/variables.ts';
@@ -44,7 +44,7 @@ export async function readSecret(
 }
 
 export interface PreparedRequest {
-  request: RequestContent;
+  request: RequestData;
   /** Comes from the auth settings. Never sent on to another server. */
   credentials: HeaderList;
 }
@@ -54,7 +54,7 @@ export async function prepareRequest(
   services: Prepares,
   oauth: OAuthService,
   resolver: Resolver,
-  original: RequestContent,
+  original: RequestData,
   place: { projectId: string | null; folderId: string | null },
   signal: AbortSignal,
 ): Promise<PreparedRequest> {

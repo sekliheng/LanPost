@@ -110,7 +110,7 @@ test('warns about secrets, and lets each person add their own', async ({ launch,
 
   // A value that looks secret is not sent before Ann has decided.
   await row(a, 'Shop').click({ button: 'right' });
-  await chooseFromMenu(a, 'Auth and variables');
+  await chooseFromMenu(a, 'Auth, scripts and variables');
   await a.getByLabel('New variable value').fill('key-of-ann');
   await a.getByLabel('New variable name').fill('api_key');
   await a.keyboard.press('Enter');
@@ -122,7 +122,7 @@ test('warns about secrets, and lets each person add their own', async ({ launch,
   await b.getByRole('textbox', { name: 'Invite code' }).fill(code);
   await b.getByRole('button', { name: 'Join with code' }).click();
   await row(b, 'Shop').click({ button: 'right' });
-  await chooseFromMenu(b, 'Auth and variables');
+  await chooseFromMenu(b, 'Auth, scripts and variables');
   await expect(b.getByLabel('variable 1 name')).toHaveValue('key');
   await expect(b.getByLabel('variable 1 name')).toHaveAttribute('readonly', '');
   await b.getByPlaceholder('Add your own value').fill('key-of-bob');

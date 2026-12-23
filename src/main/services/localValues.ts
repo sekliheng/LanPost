@@ -136,6 +136,20 @@ export class LocalValues {
     })();
   }
 
+  /** Everything whose field starts with `prefix`. */
+  list(prefix: string): { recordId: string; field: string; kind: Kind; plain: string | null }[] {
+    return this.#db
+      .prepare(
+        `SELECT record_id AS recordId, field, kind, plain FROM local_values
+         WHERE substr(field, 1, ?) = ? ORDER BY field`,
+      )
+      .all(prefix.length, prefix) as ReturnType<LocalValues['list']>;
+  }
+
+  deleteAll(recordId: string): void {
+    this.#db.prepare('DELETE FROM local_values WHERE record_id = ?').run(recordId);
+  }
+
   delete(recordId: string, field: string): void {
     this.#db
       .prepare('DELETE FROM local_values WHERE record_id = ? AND field = ?')

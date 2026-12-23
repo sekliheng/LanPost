@@ -61,8 +61,13 @@ export const methodSchema = z
   .string()
   .regex(/^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,40}$/, 'The method can only use letters, numbers and "-".');
 
-/** Everything about a request that a person edits, except its name and place in the tree. */
-export const requestContentSchema = z.object({
+export const MAX_SCRIPT = 1_000_000;
+export const scriptSchema = z
+  .string()
+  .max(MAX_SCRIPT, 'A script can hold up to 1 million characters.');
+
+/** What is sent, and how. */
+export const requestDataSchema = z.object({
   description: z.string(),
   // Not checked here, so a half-typed method can still be kept in a draft.
   method: z.string(),
@@ -74,13 +79,20 @@ export const requestContentSchema = z.object({
   auth: authSchema,
   settings: requestSettingsSchema,
 });
+export type RequestData = z.infer<typeof requestDataSchema>;
+
+/** Everything about a request that a person edits, except its name and place in the tree. */
+export const requestContentSchema = requestDataSchema.extend({
+  preRequestScript: scriptSchema,
+  testScript: scriptSchema,
+});
 export type RequestContent = z.infer<typeof requestContentSchema>;
 
 export const requestContentFields = Object.keys(
   requestContentSchema.shape,
 ) as (keyof RequestContent)[];
 
-export const emptyRequest = (): RequestContent => ({
+export const emptyRequestData = (): RequestData => ({
   description: '',
   method: 'GET',
   url: '',
@@ -90,6 +102,12 @@ export const emptyRequest = (): RequestContent => ({
   body: { type: 'none' },
   auth: emptyAuth.inherit,
   settings: defaultRequestSettings,
+});
+
+export const emptyRequest = (): RequestContent => ({
+  ...emptyRequestData(),
+  preRequestScript: '',
+  testScript: '',
 });
 
 export const newRow = (key = '', value = ''): Row => ({

@@ -1,15 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { ElectronApplication } from '@playwright/test';
-import { chooseFromMenu, expect, modifier, sidebar, test } from './launch.ts';
+import { answerDialogs, chooseFromMenu, expect, modifier, sidebar, test } from './launch.ts';
 import { createProject, row, url } from './two.ts';
-
-/** Answers the file dialogs of the system, which tests cannot click. */
-const answerDialogs = (app: ElectronApplication, path: string) =>
-  app.evaluate(({ dialog }, file) => {
-    dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [file] });
-    dialog.showSaveDialog = () => Promise.resolve({ canceled: false, filePath: file });
-  }, path);
 
 const collection = (base: string) => ({
   info: {
@@ -26,7 +18,7 @@ const collection = (base: string) => ({
         {
           name: 'List dogs',
           request: { method: 'GET', url: '{{base}}/dogs?size=5' },
-          event: [{ listen: 'test', script: { exec: ['pm.test("a")'] } }],
+          event: [{ listen: 'test', script: { exec: ['pm.test("a", () => {});'] } }],
           response: [{ name: 'Two dogs', code: 200, status: 'OK', body: '["Rex","Bo"]' }],
         },
       ],
@@ -53,7 +45,7 @@ test('a Postman collection imports, sends, exports and restores', async ({
   await page.getByRole('button', { name: 'Choose a file…' }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog).toContainText('1 folder, 1 request, 1 example, 1 variable');
-  await expect(dialog).toContainText('do not run until scripts are supported');
+  await dialog.getByRole('checkbox', { name: 'I trust the scripts in this file' }).check();
   await expect(row(page, 'Pets')).toHaveCount(0);
   await dialog.getByRole('button', { name: 'Import', exact: true }).click();
   await dialog.getByRole('button', { name: 'Open project' }).click();

@@ -28,6 +28,7 @@ import {
   type RequestSettings,
 } from '../../src/shared/requests.ts';
 import { fakeEncryptor, temporaryDatabase, temporaryFolder } from './helpers.ts';
+import { newSession } from './scriptSession.ts';
 import {
   listen,
   makeCertificate,
@@ -510,21 +511,25 @@ describe('the HTTP service', () => {
     const { services, network, bodies } = setUp();
     const openBrowser = () => Promise.resolve();
     const oauth = new OAuthService({ services, network, bodies, openBrowser });
-    const service = new HttpService(services, network, bodies, oauth);
+    const service = new HttpService({ services, network, bodies, oauth, newSession });
     const workspaceId = services.workspaces.list()[0]?.id ?? '';
     const [tabId, sendId] = [crypto.randomUUID(), crypto.randomUUID()];
     const url = await startHttp((request, response) => {
       if (request.url === '/ok') response.end('ok');
     });
-    const send = (path: string) =>
-      service.send({
+    const send = async (path: string) => {
+      const answer = await service.send({
         sendId,
         tabId,
         workspaceId,
         requestId: null,
         projectId: null,
+        name: 'Test',
         request: { ...emptyRequest(), url: url + path },
       });
+      if (answer.status !== 'sent') throw new Error('Not sent');
+      return answer.result;
+    };
 
     const first = await send('/ok');
     const second = await send('/ok');

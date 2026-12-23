@@ -3,9 +3,18 @@ import {
   variableSchema,
   type Environment,
   type LocalVariable,
+  type ScriptVariable,
   type Variable,
 } from '../../shared/records.ts';
-import { buildScopes, variablesInScope, VariableSet } from '../../shared/variables.ts';
+import {
+  addScriptValues,
+  buildScopes,
+  variablesInScope,
+  VariableSet,
+  type Scopes,
+  type VariableValue,
+} from '../../shared/variables.ts';
+import { looksSecret } from '../../shared/findSecrets.ts';
 import { AppError } from './errors.ts';
 import type { EventBus } from './events.ts';
 import type { LocalValues } from './localValues.ts';
@@ -41,6 +50,9 @@ export const variableType: RecordType<Variable> = {
 
 /** Where a variable's own value on this computer is kept in local_values. */
 export const LOCAL_FIELD = 'value';
+
+/** Starts the field of a value whose variable only exists because a script made it here. */
+const SCRIPT_FIELD = 'set:';
 
 export interface VariableOwner {
   /** Both are null for a global variable. */
@@ -153,6 +165,14 @@ export class VariableService {
     environmentId: string | null,
     withSecrets = true,
   ): Promise<VariableSet> {
+    return new VariableSet(await this.scopesFor(projectId, environmentId, withSecrets));
+  }
+
+  async scopesFor(
+    projectId: string | null,
+    environmentId: string | null,
+    withSecrets = true,
+  ): Promise<Scopes> {
     const all = this.#records.list(variableType);
     const variables = variablesInScope(all, { projectId, environmentId });
     const values = new Map<string, string | undefined>();
@@ -164,7 +184,74 @@ export class VariableService {
         : this.#local.getPlain(id, LOCAL_FIELD);
       values.set(id, own ?? (isSecret ? undefined : value));
     }
-    return new VariableSet(buildScopes(variables, ({ id }) => values.get(id)));
+    let scopes = buildScopes(variables, ({ id }) => values.get(id));
+    for (const [scope, ownerId] of [
+      ['project', projectId],
+      ['environment', environmentId],
+    ] as const) {
+      const made: [string, VariableValue][] = [];
+      for (const { key, value } of this.listSetByScripts(ownerId)) {
+        const secret = value === null && withSecrets && ownerId !== null;
+        const own = secret ? await this.#local.getSecret(ownerId, SCRIPT_FIELD + key) : value;
+        made.push([key, { value: own ?? undefined, isSecret: value === null }]);
+      }
+      scopes = addScriptValues(scopes, scope, made);
+    }
+    return scopes;
+  }
+
+  /** Variables that only exist here, because a script set them. */
+  listSetByScripts(ownerId?: string | null): ScriptVariable[] {
+    return this.#local
+      .list(SCRIPT_FIELD)
+      .filter(({ recordId }) => ownerId === undefined || recordId === ownerId)
+      .map(({ recordId, field, kind, plain }) => ({
+        ownerId: recordId,
+        key: field.slice(SCRIPT_FIELD.length),
+        value: kind === 'secret' ? null : (plain ?? ''),
+      }));
+  }
+
+  async deleteSetByScript(ownerId: string, key: string): Promise<void> {
+    await this.#local.remove(ownerId, SCRIPT_FIELD + key);
+    this.#setByScriptsChanged(ownerId);
+  }
+
+  /**
+   * Saves what a script set, for this computer only, so that one person's run never changes what
+   * others work with. Null goes back to the shared value.
+   */
+  async setByScript(
+    scope: 'environment' | 'project' | 'global',
+    { projectId, environmentId }: VariableOwner,
+    key: string,
+    value: string | null,
+    actor: Actor,
+  ): Promise<void> {
+    const inScope = variablesInScope(this.#records.list(variableType), {
+      ...{ projectId, environmentId },
+    });
+    const known = inScope.findLast((v) => v.scope === scope && v.key === key);
+    if (known) return this.setLocal(known.id, value);
+    const isSecret = value !== null && looksSecret(key, value);
+    if (scope === 'global') {
+      // These are never shared, so it can be an ordinary one.
+      const owner = { projectId: null, environmentId: null };
+      if (value !== null) await this.create(owner, { key, value, isSecret }, actor);
+      return;
+    }
+    const ownerId = scope === 'environment' ? environmentId : projectId;
+    if (ownerId === null) return;
+    const field = SCRIPT_FIELD + key;
+    if (value === null) await this.#local.remove(ownerId, field);
+    else if (isSecret) await this.#local.setSecret(ownerId, field, value);
+    else this.#local.setPlain(ownerId, field, value);
+    this.#setByScriptsChanged(ownerId);
+  }
+
+  #setByScriptsChanged(ownerId: string): void {
+    const variables = this.listSetByScripts(ownerId);
+    this.#events.emit({ type: 'scriptVariables', ownerId, variables });
   }
 
   #localOf(variableId: string): LocalVariable {

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { headerListSchema } from './records.ts';
+import { scriptReportSchema } from './scripts.ts';
 
 /** Bodies up to this size are shown whole. Larger ones go to a temporary file. */
 export const MAX_SHOWN_BODY = 5 * 1000 * 1000;
@@ -34,7 +35,17 @@ export const exchangeSchema = z.object({
 export type Exchange = z.infer<typeof exchangeSchema>;
 
 export const failureSchema = z.object({
-  kind: z.enum(['cancelled', 'input', 'file', 'dns', 'refused', 'timeout', 'tls', 'network']),
+  kind: z.enum([
+    'cancelled',
+    'input',
+    'script',
+    'file',
+    'dns',
+    'refused',
+    'timeout',
+    'tls',
+    'network',
+  ]),
   title: z.string(),
   detail: z.string(),
   /** What to try next. */
@@ -61,6 +72,7 @@ export const sendResultSchema = z.object({
   sentAt: z.number().int(),
   timing: timingSchema,
   exchanges: z.array(exchangeSchema),
+  report: scriptReportSchema,
   outcome: z.discriminatedUnion('ok', [
     z.object({ ok: z.literal(true), response: responseSchema }),
     z.object({ ok: z.literal(false), failure: failureSchema }),

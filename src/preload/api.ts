@@ -19,6 +19,7 @@ export interface PreloadApi {
   setSecret: Call<'secrets:set'>;
   getSecret: Call<'secrets:get'>;
   setLocalValue: Call<'variables:setLocal'>;
+  deleteScripted: Call<'variables:deleteScripted'>;
   revealVariable: Call<'variables:reveal'>;
   getOAuthToken: Call<'oauth:getToken'>;
   cancelOAuth: Call<'oauth:cancel'>;
@@ -34,6 +35,14 @@ export interface PreloadApi {
   saveTabs: Call<'tabs:save'>;
   send: Call<'http:send'>;
   cancel: Call<'http:cancel'>;
+  /** Allows exactly these scripts to run from now on. */
+  approveScripts: Call<'scripts:approve'>;
+  startRun: Call<'runner:start'>;
+  stopRun: Call<'runner:stop'>;
+  releaseRun: Call<'runner:release'>;
+  chooseData: Call<'runner:chooseData'>;
+  forgetData: Call<'runner:forgetData'>;
+  exportRun: Call<'runner:export'>;
   releaseResponse: Call<'responses:release'>;
   saveResponse: Call<'responses:save'>;
   chooseFile: Call<'files:choose'>;

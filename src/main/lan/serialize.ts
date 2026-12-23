@@ -3,7 +3,14 @@ import type { Edit } from '../../shared/edits.ts';
 import { isOnlyReferences, type Auth, type SecretText } from '../../shared/auth.ts';
 import type { HeaderList, RecordMeta } from '../../shared/records.ts';
 import { emptyRequest } from '../../shared/requests.ts';
-import type { Body, FileRef, FormRow, RequestContent, Row } from '../../shared/requests.ts';
+import type {
+  Body,
+  FileRef,
+  FormRow,
+  RequestContent,
+  RequestData,
+  Row,
+} from '../../shared/requests.ts';
 import type { SharedItem, WireItem } from './protocol.ts';
 
 /**
@@ -14,17 +21,20 @@ export function toWire(item: SharedItem): WireItem {
   switch (item.type) {
     case 'project': {
       const { name, position, description, auth } = item.record;
-      const record = { ...metaOf(item.record), name, position, description, auth: authOf(auth) };
+      const fields = { name, position, description, auth: authOf(auth), ...scriptsOf(item.record) };
+      const record = { ...metaOf(item.record), ...fields };
       return { type: 'project', record };
     }
     case 'folder': {
       const { name, position, projectId, parentId, description, auth } = item.record;
-      const fields = { name, position, projectId, parentId, description, auth: authOf(auth) };
+      const place = { position, projectId, parentId };
+      const fields = { ...place, name, description, auth: authOf(auth), ...scriptsOf(item.record) };
       return { type: 'folder', record: { ...metaOf(item.record), ...fields } };
     }
     case 'request': {
       const { name, position, projectId, folderId } = item.record;
-      const fields = { name, position, projectId, folderId, ...contentOf(item.record) };
+      const place = { position, projectId, folderId };
+      const fields = { ...place, name, ...contentOf(item.record) };
       return { type: 'request', record: { ...metaOf(item.record), ...fields } };
     }
     case 'document': {
@@ -49,7 +59,7 @@ export function toWire(item: SharedItem): WireItem {
       const { name, position, requestId, request, status, statusText } = item.record;
       const headers = withoutCookies(item.record.headers);
       const fields = { name, position, requestId, status, statusText, headers };
-      const record = { ...metaOf(item.record), ...fields, request: contentOf(request) };
+      const record = { ...metaOf(item.record), ...fields, request: dataOf(request) };
       return { type: 'example', record, body: Buffer.from(item.body).toString('base64') };
     }
   }
@@ -63,7 +73,18 @@ const metaOf = ({ id, createdAt, updatedAt, updatedBy, revision }: RecordMeta) =
   revision,
 });
 
-const contentOf = (source: RequestContent): RequestContent => {
+/** Whoever gets these is asked before they run. */
+const scriptsOf = ({
+  preRequestScript,
+  testScript,
+}: Pick<RequestContent, 'preRequestScript' | 'testScript'>) => ({ preRequestScript, testScript });
+
+const contentOf = (source: RequestContent): RequestContent => ({
+  ...dataOf(source),
+  ...scriptsOf(source),
+});
+
+const dataOf = (source: RequestData): RequestData => {
   const { description, method, url, params, pathVariables, headers, body, auth } = source;
   const { timeoutMs, followRedirects, verifyTls } = source.settings;
   return {
@@ -156,7 +177,7 @@ export function editToWire(edit: Edit): Edit {
     case 'createExample':
       return {
         ...edit,
-        request: contentOf(edit.request),
+        request: dataOf(edit.request),
         headers: withoutCookies(edit.headers),
       };
     case 'updateRequest': {
@@ -166,6 +187,14 @@ export function editToWire(edit: Edit): Edit {
     }
     case 'updateAuth':
       return { ...edit, auth: authOf(edit.auth) };
+    case 'updateScripts': {
+      const { preRequestScript, testScript } = edit.changes;
+      const changes = {
+        ...(preRequestScript !== undefined && { preRequestScript }),
+        ...(testScript !== undefined && { testScript }),
+      };
+      return { ...edit, changes };
+    }
     case 'createVariable':
       return { ...edit, value: edit.isSecret ? '' : edit.value };
     default:
@@ -202,7 +231,7 @@ function replaceIds(own: (id: string) => string) {
     if (source.type !== 'form-data') return source;
     return { ...source, rows: source.rows.map((row) => ({ ...row, file: file(row.file) })) };
   };
-  const content = <T extends RequestContent>(request: T): T => ({
+  const content = <T extends RequestData>(request: T): T => ({
     ...request,
     auth: auth(request.auth),
     body: body(request.body),

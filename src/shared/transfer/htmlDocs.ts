@@ -2,7 +2,7 @@ import { APP_NAME } from '../app.ts';
 import { authLabels, type Auth } from '../auth.ts';
 import { looksSecret } from '../findSecrets.ts';
 import { renderMarkdown } from '../markdown.ts';
-import type { RequestContent } from '../requests.ts';
+import type { RequestData } from '../requests.ts';
 import { writeCode } from './code.ts';
 import { plainRequest } from './plainRequest.ts';
 import { textFromBase64 } from './postmanImport.ts';
@@ -181,7 +181,7 @@ const variableTable = (title: string, variables: readonly TreeVariable[]) =>
       ]),
   );
 
-function bodyPart(body: RequestContent['body']): string {
+function bodyPart(body: RequestData['body']): string {
   switch (body.type) {
     case 'none':
       return '';
@@ -204,7 +204,7 @@ function bodyPart(body: RequestContent['body']): string {
   }
 }
 
-function codePart(content: RequestContent, auth: Auth): string {
+function codePart(content: RequestData, auth: Auth): string {
   try {
     const placeholder = (secret: { text: string }, what: string) => secret.text || `{{${what}}}`;
     const { plain } = plainRequest(content, auth, placeholder);

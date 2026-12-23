@@ -2,13 +2,14 @@ import { ChevronDown, ChevronRight, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { formatDuration } from '../../../shared/format.ts';
 import type { HeaderList } from '../../../shared/records.ts';
-import { clearConsole, useConsole, type ConsoleEntry } from '../stores/console.ts';
+import { clearConsole, useConsole, type ScriptEntry, type SentEntry } from '../stores/console.ts';
+import { LogLines } from './TestResults.tsx';
 import { useUi } from '../stores/ui.ts';
 import { Button, IconButton, statusColor } from './ui.tsx';
 
 const timeFormat = new Intl.DateTimeFormat(undefined, { timeStyle: 'medium' });
 
-/** Shows every request exactly as it was sent, redirects included. */
+/** Shows every request exactly as it was sent, redirects included, and what scripts wrote. */
 export function ConsolePanel() {
   const entries = useConsole((s) => s.entries);
   const end = useRef<HTMLDivElement>(null);
@@ -34,18 +35,33 @@ export function ConsolePanel() {
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto font-mono text-xs select-text">
         {entries.length === 0 && (
-          <p className="p-4 font-sans text-muted">Requests you send are listed here in full.</p>
+          <p className="p-4 font-sans text-muted">
+            Requests you send are listed here in full, with what scripts write.
+          </p>
         )}
-        {entries.map((entry) => (
-          <Entry key={entry.id} entry={entry} />
-        ))}
+        {entries.map((entry) =>
+          entry.type === 'sent' ? (
+            <Entry key={entry.id} entry={entry} />
+          ) : (
+            <ScriptLines key={entry.id} entry={entry} />
+          ),
+        )}
         <div ref={end} />
       </div>
     </section>
   );
 }
 
-function Entry({ entry: { sentAt, exchange, failure } }: { entry: ConsoleEntry }) {
+const ScriptLines = ({ entry: { sentAt, source, lines } }: { entry: ScriptEntry }) => (
+  <article className="border-b border-line py-1 pr-2 pl-7">
+    <h3 className="text-muted">
+      {timeFormat.format(sentAt)} {source}
+    </h3>
+    <LogLines lines={lines} />
+  </article>
+);
+
+function Entry({ entry: { sentAt, exchange, failure } }: { entry: SentEntry }) {
   const [isOpen, setOpen] = useState(false);
   const { method, url, via, status, statusText, timing } = exchange;
   const Arrow = isOpen ? ChevronDown : ChevronRight;

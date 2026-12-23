@@ -193,11 +193,11 @@ Imported scripts are kept and listed in the report as "not run until scripts are
 
 ### Phase 7: Scripts and runner
 
-- [ ] QuickJS in a worker with time and memory limits
-- [ ] `pm` subset, documented in `docs/SCRIPTING.md`; unsupported calls give a clear error
-- [ ] Pre-request and test scripts on projects, folders and requests; test results tab
-- [ ] Approval before running a script someone else wrote or changed, showing what changed
-- [ ] Runner: order, iterations, delay, CSV or JSON data, stop on failure, export results
+- [x] QuickJS in a worker with time and memory limits
+- [x] `pm` subset, documented in `docs/SCRIPTING.md`; unsupported calls give a clear error
+- [x] Pre-request and test scripts on projects, folders and requests; test results tab
+- [x] Approval before running a script someone else wrote or changed, showing what changed
+- [x] Runner: order, iterations, delay, CSV or JSON data, stop on failure, export results
 
 **Tests:** endless loops, memory abuse, sandbox escape attempts, run order, variable priority, approval reset after a change.
 **Try it:** run a folder with a CSV file and export the results.

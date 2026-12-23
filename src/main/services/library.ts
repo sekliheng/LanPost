@@ -18,16 +18,19 @@ import {
 } from '../../shared/records.ts';
 import { effectiveAuth, emptyAuth, type Auth } from '../../shared/auth.ts';
 import { replaceLinks } from '../../shared/documentLinks.ts';
-import type { RequestContent } from '../../shared/requests.ts';
+import type { RequestContent, RequestData } from '../../shared/requests.ts';
+import type { ScriptKind } from '../../shared/scripts.ts';
 import type { Db } from '../db/database.ts';
 import { AppError } from './errors.ts';
 import type { LocalValues } from './localValues.ts';
 import type { Actor, RecordStore, RecordType } from './recordStore.ts';
-import { readScripts, writeScripts } from './scripts.ts';
+import type { ScriptInPlace } from './scripts.ts';
 import { environmentType, variableType, type VariableService } from './variables.ts';
 import type { WorkspaceService } from './workspaces.ts';
 
 const base = { name: 'name', position: 'position' };
+const scriptColumns = { preRequestScript: 'pre_request_script', testScript: 'test_script' };
+const noScripts = { preRequestScript: '', testScript: '' };
 
 export const projectType: RecordType<Project> = {
   type: 'project',
@@ -40,6 +43,7 @@ export const projectType: RecordType<Project> = {
     hostPeerId: 'host_peer_id',
     description: 'description',
     auth: 'auth',
+    ...scriptColumns,
   },
   json: ['auth'],
   projectId: (project) => project.id,
@@ -56,6 +60,7 @@ export const folderType: RecordType<Folder> = {
     parentId: 'parent_id',
     description: 'description',
     auth: 'auth',
+    ...scriptColumns,
   },
   json: ['auth'],
   projectId: (folder) => folder.projectId,
@@ -79,6 +84,7 @@ export const requestType: RecordType<RequestRecord> = {
     body: 'body',
     auth: 'auth',
     settings: 'settings',
+    ...scriptColumns,
   },
   json: ['params', 'pathVariables', 'headers', 'body', 'auth', 'settings'],
   projectId: (request) => request.projectId,
@@ -178,6 +184,7 @@ export class LibraryService {
       environments: this.#records.list(environmentType).filter((e) => projectIds.has(e.projectId)),
       variables,
       localVariables: this.#variables.listLocal(variables),
+      scriptVariables: this.#variables.listSetByScripts(),
     };
   }
 
@@ -185,7 +192,7 @@ export class LibraryService {
     return this.#records.transaction(() => {
       this.#requireWorkspace(workspaceId);
       const position = after(this.#records.list(projectType, { workspaceId }));
-      const place = { workspaceId, hostPeerId: null, position };
+      const place = { workspaceId, hostPeerId: null, position, ...noScripts };
       const fields = { ...place, name, description: '', auth: emptyAuth.none };
       return this.#records.create(projectType, fields, actor);
     });
@@ -195,7 +202,7 @@ export class LibraryService {
     return this.#records.transaction(() => {
       const position = after(this.#children({ projectId, folderId: parentId }));
       const fields = {
-        ...{ projectId, parentId, name, description: '', position },
+        ...{ projectId, parentId, name, description: '', position, ...noScripts },
         auth: emptyAuth.inherit,
       };
       return this.#records.create(folderType, fields, actor);
@@ -247,6 +254,79 @@ export class LibraryService {
   ): void {
     if (type === 'project') this.#records.update(projectType, id, { auth }, actor, base);
     else this.#records.update(folderType, id, { auth }, actor, base);
+  }
+
+  updateScripts(
+    { type, id }: { type: 'project' | 'folder'; id: string },
+    changes: Partial<Pick<RequestContent, 'preRequestScript' | 'testScript'>>,
+    actor: Actor,
+    base?: number,
+  ): void {
+    if (type === 'project') this.#records.update(projectType, id, changes, actor, base);
+    else this.#records.update(folderType, id, changes, actor, base);
+  }
+
+  /** The scripts saved with an item, if it can have any. */
+  scriptsOf({ type, id }: RecordRef): typeof noScripts | undefined {
+    if (type === 'project') return this.#records.find(projectType, id);
+    if (type === 'folder') return this.#records.find(folderType, id);
+    return type === 'request' ? this.#records.find(requestType, id) : undefined;
+  }
+
+  /** What runs around a request, in order: its project, its folders, then the request. */
+  scriptsFor(
+    request: { id: string | null; name: string } & typeof noScripts,
+    { projectId, folderId }: { projectId: string | null; folderId: string | null },
+  ): Record<ScriptKind, ScriptInPlace[]> {
+    const parents: { item: RecordRef; record: Folder | Project }[] = [];
+    for (let id = folderId; id !== null;) {
+      const record = this.#records.get(folderType, id);
+      parents.unshift({ item: { type: 'folder', id }, record });
+      id = record.parentId;
+    }
+    if (projectId !== null) {
+      const record = this.#records.get(projectType, projectId);
+      parents.unshift({ item: { type: 'project', id: projectId }, record });
+    }
+    const own: RecordRef | null = request.id === null ? null : { type: 'request', id: request.id };
+    const saved = (own && this.scriptsOf(own)) ?? noScripts;
+    const of = (kind: ScriptKind, field: keyof typeof noScripts): ScriptInPlace[] =>
+      [
+        ...parents.map(({ item, record }) => ({
+          ...{ item, name: record.name, kind, source: record[field], saved: record[field] },
+        })),
+        { item: own, name: request.name, kind, source: request[field], saved: saved[field] },
+      ].filter(({ source }) => source.trim() !== '');
+    return { preRequest: of('preRequest', 'preRequestScript'), test: of('test', 'testScript') };
+  }
+
+  nameOfEnvironment(id: string): string | undefined {
+    const environment = this.#records.find(environmentType, id);
+    return environment?.deletedAt === null ? environment.name : undefined;
+  }
+
+  /** Every request in a project or folder, in the order of the sidebar, with its folders. */
+  requestsIn({ type, id }: { type: 'project' | 'folder'; id: string }): {
+    name: string;
+    workspaceId: string;
+    requests: { request: RequestRecord; path: string[] }[];
+  } {
+    const requests: { request: RequestRecord; path: string[] }[] = [];
+    const visit = (place: Place, path: string[]) => {
+      for (const { ref } of this.#children(place)) {
+        if (ref.type === 'request') {
+          requests.push({ request: this.#records.get(requestType, ref.id), path });
+        } else {
+          const { name } = this.#records.get(folderType, ref.id);
+          visit({ projectId: place.projectId, folderId: ref.id }, [...path, name]);
+        }
+      }
+    };
+    const place = this.#placeOf({ type, id });
+    visit(place, []);
+    const project = this.#records.get(projectType, place.projectId);
+    const { name } = type === 'project' ? project : this.#records.get(folderType, id);
+    return { name, workspaceId: project.workspaceId, requests };
   }
 
   /** The project an item is in, or the document itself if we only have that. Who shares it. */
@@ -302,7 +382,7 @@ export class LibraryService {
   createExample(
     requestId: string,
     name: string,
-    request: RequestContent,
+    request: RequestData,
     response: { status: number; statusText: string; headers: HeaderList; body: Uint8Array },
     actor: Actor,
   ): Example {
@@ -449,7 +529,8 @@ export class LibraryService {
       const { id, name, ...source } = this.#records.get(projectType, ref.id);
       const fields = { ...source, hostPeerId: null, name: copyName(name), position: 0 };
       const copy = this.#records.create(projectType, fields, actor);
-      writeScripts(this.#db, 'projects', copy.id, readScripts(this.#db, 'projects', id));
+      // What scripts have set for it on this computer.
+      this.#local.copy(id, copy.id);
       this.#copies = new Map();
       this.#copyChildren({ projectId: id, folderId: null }, copy.id, null, actor);
       this.#copyVariables({ projectId: id, environmentId: null }, copy.id, null, actor);
@@ -506,6 +587,7 @@ export class LibraryService {
   #copyEnvironment(source: Environment, projectId: string, actor: Actor): RecordRef {
     const copy = this.#records.create(environmentType, { ...source, projectId }, actor);
     const from = { projectId: source.projectId, environmentId: source.id };
+    this.#local.copy(source.id, copy.id);
     this.#copyVariables(from, projectId, copy.id, actor);
     return { type: 'environment', id: copy.id };
   }
@@ -524,13 +606,8 @@ export class LibraryService {
   }
 
   #copyFolder(source: Folder, place: Place, actor: Actor): RecordRef {
-    const { name, description, auth, position } = source;
-    const copy = this.#records.create(
-      folderType,
-      { name, description, auth, position, projectId: place.projectId, parentId: place.folderId },
-      actor,
-    );
-    writeScripts(this.#db, 'folders', copy.id, readScripts(this.#db, 'folders', source.id));
+    const fields = { ...source, projectId: place.projectId, parentId: place.folderId };
+    const copy = this.#records.create(folderType, fields, actor);
     const from = { projectId: source.projectId, folderId: source.id };
     this.#copyChildren(from, place.projectId, copy.id, actor);
     return { type: 'folder', id: copy.id };
@@ -540,7 +617,6 @@ export class LibraryService {
     const { projectId, folderId } = place;
     const copy = this.#records.create(requestType, { ...source, projectId, folderId }, actor);
     this.#copies.set(source.id, copy.id);
-    writeScripts(this.#db, 'requests', copy.id, readScripts(this.#db, 'requests', source.id));
     for (const example of this.#records.list(this.#exampleType, { requestId: source.id })) {
       this.#copyExample(example, copy.id, actor);
     }

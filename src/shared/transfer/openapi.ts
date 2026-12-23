@@ -1,11 +1,11 @@
 import { emptyAuth, type Auth, type SecretText } from '../auth.ts';
 import {
-  emptyRequest,
+  emptyRequestData,
   newFormRow,
   newRow,
   type Body,
   type PathVariable,
-  type RequestContent,
+  type RequestData,
   type Row,
 } from '../requests.ts';
 import { pathVariablesFromUrl, urlWithParams } from '../url.ts';
@@ -251,8 +251,8 @@ class OpenApiReader {
     if (has(operation['servers']) || has(item['servers'])) {
       report.skipped('A server address for this request only.', name);
     }
-    const content: RequestContent = {
-      ...emptyRequest(),
+    const content: RequestData = {
+      ...emptyRequestData(),
       description: notes.filter((note) => note !== '').join('\n\n'),
       method: method.toUpperCase(),
       url,
@@ -426,7 +426,7 @@ class OpenApiReader {
     return { type: 'binary', file: null };
   }
 
-  #examples(responses: Fields, content: RequestContent, place: string): TreeExample[] {
+  #examples(responses: Fields, content: RequestData, place: string): TreeExample[] {
     const examples: TreeExample[] = [];
     for (const [code, entry] of Object.entries(responses)) {
       if (code.startsWith('x-')) continue;

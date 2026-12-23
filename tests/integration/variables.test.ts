@@ -16,6 +16,7 @@ import { emptyAuth, type Auth, type OAuth2, type SecretText } from '../../src/sh
 import type { Cookie } from '../../src/shared/cookies.ts';
 import { emptyRequest, newRow, type RequestContent } from '../../src/shared/requests.ts';
 import { fakeEncryptor, temporaryDatabase, temporaryFolder } from './helpers.ts';
+import { newSession } from './scriptSession.ts';
 import { readAll, startHttp } from './httpServers.ts';
 
 const SECRET = 'hunter2/+ "x"';
@@ -36,7 +37,7 @@ function setUp(encryptor = fakeEncryptor) {
     return browser.open(url);
   };
   const oauth = new OAuthService({ services, network, bodies, openBrowser });
-  const service = new HttpService(services, network, bodies, oauth);
+  const service = new HttpService({ services, network, bodies, oauth, newSession });
   const workspaceId = services.workspaces.list()[0]?.id ?? '';
   const project = library.createProject(workspaceId, 'Shop', me);
 
@@ -58,14 +59,17 @@ function setUp(encryptor = fakeEncryptor) {
     return { text: '', secretId };
   };
   const send = async (request: Partial<RequestContent>, requestId: string | null = null) => {
-    const result = await service.send({
+    const answer = await service.send({
       sendId: crypto.randomUUID(),
       tabId: crypto.randomUUID(),
       workspaceId,
       requestId,
       projectId: project.id,
+      name: 'Test',
       request: { ...emptyRequest(), ...request },
     });
+    if (answer.status !== 'sent') throw new Error('Expected no scripts to approve');
+    const { result } = answer;
     const { outcome } = result;
     return {
       ...result,

@@ -30,6 +30,7 @@ import {
   openActivity,
   moveItem,
   openPage,
+  openRunner,
   openRecord,
   openShare,
   renameItem,
@@ -105,14 +106,14 @@ function entriesFor(item: TreeItem, sharedIds: ReadonlySet<string>): MenuEntry[]
   ];
   const opening: MenuEntry = isParent
     ? {
-        label: type === 'project' ? 'Auth and variables' : 'Auth',
+        label: type === 'project' ? 'Auth, scripts and variables' : 'Auth and scripts',
         run: () => openPage(type === 'project' ? 'project' : 'folder', id),
       }
     : { label: 'Open', run: () => openRecord(ref) };
   const canShare = isOwn && (type === 'project' || type === 'document');
   return joinGroups([
     isParent && canChange ? making : [],
-    [opening],
+    [opening, ...(isParent ? [{ label: 'Run…', run: () => openRunner(id) }] : [])],
     [
       ...(canChange ? [{ label: 'Rename…', run: () => renameItem(ref, name) }] : []),
       ...(canChange && !isRoot ? [{ label: 'Duplicate', run: () => duplicateItem(ref) }] : []),

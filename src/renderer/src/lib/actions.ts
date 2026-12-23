@@ -9,13 +9,15 @@ import {
   contentOf,
   emptyRequest,
   type RequestContent,
+  type RequestData,
 } from '../../../shared/requests.ts';
+import type { ScriptToApprove } from '../../../shared/scripts.ts';
 import type { Tab as SavedTab, TabKind } from '../../../shared/tabs.ts';
 import { readCurl } from '../../../shared/transfer/curl.ts';
 import { Report, type ReportEntry } from '../../../shared/transfer/report.ts';
 import type { Secrets } from '../../../shared/transfer/tree.ts';
 import type { Settings } from '../../../shared/settings.ts';
-import { logExchanges } from '../stores/console.ts';
+import { logSend } from '../stores/console.ts';
 import { activeWorkspace, getReady, inOrder, useData, type Ready } from '../stores/data.ts';
 import {
   activateTab,
@@ -422,8 +424,11 @@ function currentProject(): string | null {
   return projects.length === 1 ? (projects[0]?.id ?? null) : null;
 }
 
-export const openUnsaved = (content: RequestContent, projectId = currentProject()) =>
-  openTab(newTab({ draft: content, projectId }));
+export const openUnsaved = (content: RequestData | RequestContent, projectId = currentProject()) =>
+  openTab(newTab({ draft: { ...emptyRequest(), ...content }, projectId }));
+
+/** Opens the runner for a project or folder. */
+export const openRunner = (id: string) => openPage('runner', id);
 
 /** Reads a cURL command. Its password or token goes straight to encrypted storage. */
 async function requestFromCurl(text: string) {
@@ -661,6 +666,7 @@ async function loadTabs(workspaceId: string): Promise<void> {
     if (kind === 'settings' || kind === 'globals') return true;
     if (kind === 'cookies' || kind === 'network') return true;
     if (kind === 'docs') return ready.projects.has(id);
+    if (kind === 'runner') return ready.projects.has(id) || ready.folders.has(id);
     if (kind === 'activity') return ready.projects.has(id) || ready.documents.has(id);
     return ready[`${kind}s`].has(id);
   };
@@ -715,31 +721,38 @@ export function send(tabId: string): void {
   const previous = responses[tabId];
   setResponse(tabId, { status: 'sending', sendId, startedAt: Date.now() });
 
-  const requestId = requestOf(tab)?.id ?? null;
-  unwrap(
-    api.send({ sendId, tabId, workspaceId, requestId, projectId: projectOfTab(tab), request }),
-  ).then(
-    (result) => {
-      const { exchanges, outcome, sentAt } = result;
-      logExchanges(
-        exchanges.map((exchange, index) => ({
-          sentAt,
-          exchange,
-          failure: !outcome.ok && index === exchanges.length - 1 ? outcome.failure : undefined,
-        })),
-      );
+  const goBack = () =>
+    useTabs.setState(({ responses }) => {
+      const rest = Object.entries(responses).filter(([id]) => id !== tabId);
+      if (previous) rest.push([tabId, previous]);
+      return { responses: Object.fromEntries(rest) };
+    });
+
+  const record = requestOf(tab);
+  const projectId = projectOfTab(tab);
+  const name = record?.name ?? 'New request';
+  const requestId = record?.id ?? null;
+  unwrap(api.send({ sendId, tabId, workspaceId, requestId, projectId, name, request })).then(
+    (answer) => {
+      if (answer.status === 'approval') {
+        goBack();
+        askToRun(answer.scripts, () => send(tabId));
+        return;
+      }
+      const { result } = answer;
+      logSend(result);
       setResponse(tabId, { status: 'done', result, request });
     },
     (error: unknown) => {
       notify({ tone: 'error', message: messageOf(error) });
-      useTabs.setState(({ responses }) => {
-        const rest = Object.entries(responses).filter(([id]) => id !== tabId);
-        if (previous) rest.push([tabId, previous]);
-        return { responses: Object.fromEntries(rest) };
-      });
+      goBack();
     },
   );
 }
+
+/** Shows scripts that someone else wrote. `run` starts once the user has allowed them. */
+export const askToRun = (scripts: readonly ScriptToApprove[], run: () => void) =>
+  openDialog({ kind: 'approve-scripts', scripts, run });
 
 export function cancel(tabId: string): void {
   const response = useTabs.getState().responses[tabId];

@@ -9,6 +9,7 @@ import type {
   Project,
   RecordChange,
   RequestRecord,
+  ScriptVariable,
   Variable,
   Workspace,
 } from '../../../shared/records.ts';
@@ -33,6 +34,8 @@ export interface Ready extends Records {
   lan: LanState;
   /** Values that only this computer has, by variable ID. */
   localVariables: ReadonlyMap<string, LocalVariable>;
+  /** What scripts made on this computer, by environment or project ID. */
+  scriptVariables: ReadonlyMap<string, readonly ScriptVariable[]>;
 }
 
 /** A copy of main's data. Only events from main change it after loading. */
@@ -108,6 +111,7 @@ const byVariable = (list: readonly LocalVariable[]): ReadonlyMap<string, LocalVa
 export async function loadData(): Promise<void> {
   const early: RecordChange[] = [];
   const earlyLocal: LocalVariable[] = [];
+  const earlyScripted = new Map<string, readonly ScriptVariable[]>();
   let earlyLan: LanState | undefined;
   const stop = api.onEvent((event) => {
     if (event.type === 'settings') patch(() => ({ settings: event.settings }));
@@ -121,6 +125,13 @@ export async function loadData(): Promise<void> {
       if (!useData.getState().ready) earlyLocal.push(variable);
       patch(({ localVariables }) => ({
         localVariables: byVariable([...localVariables.values(), variable]),
+      }));
+    }
+    if (event.type === 'scriptVariables') {
+      const { ownerId, variables } = event;
+      if (!useData.getState().ready) earlyScripted.set(ownerId, variables);
+      patch(({ scriptVariables }) => ({
+        scriptVariables: new Map([...scriptVariables, [ownerId, variables]]),
       }));
     }
     if (event.type !== 'records') return;
@@ -145,9 +156,14 @@ export async function loadData(): Promise<void> {
       variables: byId(library.variables),
     };
     const localVariables = byVariable([...library.localVariables, ...earlyLocal]);
+    const scriptVariables = new Map([
+      ...Map.groupBy(library.scriptVariables, ({ ownerId }) => ownerId),
+      ...earlyScripted,
+    ]);
     useData.setState({
       ready: {
-        ...{ info, settings, lan: earlyLan ?? loadedLan, localVariables },
+        ...{ info, settings, lan: earlyLan ?? loadedLan },
+        ...{ localVariables, scriptVariables },
         ...records,
         ...applyChanges(records, early),
       },

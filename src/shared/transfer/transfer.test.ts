@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { emptyAuth } from '../auth.ts';
-import { emptyRequest, newFormRow, newRow, type RequestContent } from '../requests.ts';
+import { emptyRequestData, newFormRow, newRow, type RequestData } from '../requests.ts';
 import { writeBackup } from './backup.ts';
 import { readCurl, splitCommand } from './curl.ts';
 import { writeHtmlDocs } from './htmlDocs.ts';
@@ -31,11 +31,11 @@ function project(text: string) {
 /** Uses every kind of body and auth. */
 function sample(): { tree: ProjectTree; secrets: Secrets } {
   const secrets: Secrets = new Map();
-  const request = (name: string, changes: Partial<RequestContent>) => ({
+  const request = (name: string, changes: Partial<RequestData>) => ({
     type: 'request' as const,
     id: crypto.randomUUID(),
     name,
-    content: { ...emptyRequest(), ...changes },
+    content: { ...emptyRequestData(), ...changes },
     scripts: noScripts,
     examples: [],
   });
@@ -59,7 +59,7 @@ function sample(): { tree: ProjectTree; secrets: Secrets } {
     examples: [
       {
         name: 'Good',
-        request: { ...emptyRequest(), url: 'http://localhost/x' },
+        request: { ...emptyRequestData(), url: 'http://localhost/x' },
         status: 200,
         statusText: 'OK',
         headers: [['Content-Type', 'text/plain'] as [string, string]],
@@ -173,7 +173,7 @@ describe('Postman', () => {
               proxy: { host: 'x' },
             },
             protocolProfileBehavior: { strictSSL: false, tlsPreferServerCiphers: true },
-            event: [{ listen: 'test', script: { exec: 'one' } }],
+            event: [{ listen: 'test', script: { exec: 'pm.sendRequest(1)' } }],
           },
           { name: 'Strange' },
           {
@@ -207,7 +207,7 @@ describe('Postman', () => {
       settings: { verifyTls: false },
       auth: { type: 'none' },
     });
-    expect(all[1]?.scripts.test).toBe('one');
+    expect(all[1]?.scripts.test).toBe('pm.sendRequest(1)');
     expect(JSON.stringify(tree)).not.toMatch(/Users\/me|C:/);
     expect(all[2]?.content.body).toMatchObject({
       rows: [{ file: { fileName: 'a.txt' } }, { file: { fileName: 'b.txt' } }],
@@ -218,7 +218,7 @@ describe('Postman', () => {
       'digest',
       '“proxy”',
       'tlsPreferServerCiphers',
-      'Scripts are kept',
+      'does not work here',
       'neither a folder nor a request',
       '“gone”',
       '“a.txt”',

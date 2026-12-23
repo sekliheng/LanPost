@@ -21,6 +21,7 @@ import { NetworkPage } from './NetworkPage.tsx';
 import { OnlinePeople } from './People.tsx';
 import { RequestEditor, UrlBar } from './RequestEditor.tsx';
 import { ResponsePane } from './ResponseView.tsx';
+import { RunnerPage } from './RunnerPage.tsx';
 import { SettingsPage } from './SettingsPage.tsx';
 import { Button, IconButton, methodColor } from './ui.tsx';
 
@@ -65,6 +66,7 @@ export function TabArea() {
           {tab.kind === 'example' && <ExampleTab id={tab.recordId ?? ''} />}
           {tab.kind === 'activity' && <ActivityPage rootId={tab.recordId ?? ''} />}
           {tab.kind === 'docs' && <DocsPage projectId={tab.recordId ?? ''} />}
+          {tab.kind === 'runner' && <RunnerPage tabId={tab.id} itemId={tab.recordId ?? ''} />}
           {tab.kind === 'document' && <DocumentTab tab={tab} />}
           {tab.kind === 'request' && <RequestTab tab={tab} />}
         </Tabs.Content>
@@ -114,6 +116,10 @@ function TabHandle({ tab, isActive }: { tab: Tab; isActive: boolean }) {
     if (kind === 'cookies') return 'Cookies';
     if (kind === 'network') return 'Network';
     if (kind === 'globals') return 'Global variables';
+    if (kind === 'runner') {
+      const item = s.projects.get(tab.recordId ?? '') ?? s.folders.get(tab.recordId ?? '');
+      return `Run ${item?.name ?? 'a deleted item'}`;
+    }
     if (kind === 'docs') return `API docs of ${nameOfRoot(tab.recordId ?? '', s)}`;
     if (kind === 'activity') return `Activity in ${nameOfRoot(tab.recordId ?? '', s)}`;
     return kind === 'request'

@@ -91,7 +91,7 @@ test('keeps variables and typed passwords, encrypted, across a restart', async (
   const { page } = first;
   await createProject(page);
   await sidebar(page).getByText('Shop', { exact: true }).click({ button: 'right' });
-  await chooseFromMenu(page, 'Auth and variables');
+  await chooseFromMenu(page, 'Auth, scripts and variables');
   await page.getByRole('combobox', { name: 'Type' }).selectOption('Basic');
   await page.getByRole('combobox', { name: 'User name' }).fill('{{user}}');
   await page.getByLabel('Password', { exact: true }).fill('pass-w0rd');

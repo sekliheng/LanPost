@@ -15,6 +15,7 @@ const meta = (id: string, revision = 1) => ({
   updatedBy: 'd',
   deletedAt: null,
 });
+const noScripts = { preRequestScript: '', testScript: '' };
 const change = (record: Workspace): RecordChange => ({
   recordType: 'workspace',
   operation: 'update',
@@ -133,12 +134,28 @@ describe('the tree', () => {
     const records: Records = {
       ...empty,
       projects: new Map([
-        ['p', { ...meta('p'), workspaceId: 'w', hostPeerId: null, auth: { type: 'none' } }],
+        [
+          'p',
+          {
+            ...meta('p'),
+            ...noScripts,
+            workspaceId: 'w',
+            hostPeerId: null,
+            auth: { type: 'none' },
+          },
+        ],
       ]),
       folders: new Map([
         [
           'f',
-          { ...meta('f'), position: 2, projectId: 'p', parentId: null, auth: { type: 'none' } },
+          {
+            ...meta('f'),
+            ...noScripts,
+            position: 2,
+            projectId: 'p',
+            parentId: null,
+            auth: { type: 'none' },
+          },
         ],
       ]),
       requests: new Map([
@@ -152,6 +169,11 @@ describe('the tree', () => {
       ['folder', 1],
     ]);
     expect(trees.buildTree(records, 'other')).toEqual([]);
+    expect(trees.listBelow(records, 'p').map((r) => [r.id, r.depth, r.requestIds])).toEqual([
+      ['r', 0, ['r']],
+      ['f', 0, ['s']],
+      ['s', 1, ['s']],
+    ]);
 
     const [leaf, folder] = project?.children ?? [];
     if (!project || !leaf || !folder) throw new Error('Missing items');
@@ -174,6 +196,7 @@ describe('the tree', () => {
     });
     const project = (id: string, hostPeerId: string | null) => ({
       ...meta(id),
+      ...noScripts,
       ...{ workspaceId: 'w', hostPeerId, auth: { type: 'none' } as const },
     });
     const [own, group] = trees.buildTree(

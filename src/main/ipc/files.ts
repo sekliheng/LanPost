@@ -1,8 +1,12 @@
 import { randomUUID } from 'node:crypto';
+import { readFile, stat, writeFile } from 'node:fs/promises';
 import { basename, extname, join } from 'node:path';
 import { app, BrowserWindow, dialog } from 'electron';
+import { DataFileError, readDataFile } from '../../shared/dataFile.ts';
 import { headerValue } from '../../shared/headers.ts';
 import type { FileRef } from '../../shared/requests.ts';
+import type { DataPreview, RunExport } from '../../shared/runner.ts';
+import type { RunnerService } from '../http/runner.ts';
 import type { BodyStore, StoredResponse } from '../http/bodyStore.ts';
 import { AppError } from '../services/errors.ts';
 import type { LocalValues } from '../services/localValues.ts';
@@ -36,6 +40,59 @@ export async function saveResponse(bodies: BodyStore, responseId: string): Promi
   if (!filePath) return null;
   try {
     await bodies.saveTo(response, filePath);
+  } catch (error) {
+    throw new AppError('not_allowed', `The file was not saved. ${(error as Error).message}`);
+  }
+  return basename(filePath);
+}
+
+const MAX_DATA_FILE = 50_000_000;
+
+/** Asks for a CSV or JSON file with rows for the runner. */
+export async function chooseData(runner: RunnerService): Promise<DataPreview | null> {
+  const window = parentWindow();
+  if (!window) return null;
+  const { filePaths } = await dialog.showOpenDialog(window, {
+    title: 'Data file',
+    properties: ['openFile'],
+    filters: [
+      { name: 'CSV or JSON', extensions: ['csv', 'tsv', 'txt', 'json'] },
+      { name: 'All files', extensions: ['*'] },
+    ],
+  });
+  const path = filePaths[0];
+  if (path === undefined) return null;
+  const fileName = basename(path);
+  try {
+    if ((await stat(path)).size > MAX_DATA_FILE) {
+      throw new DataFileError('It is larger than 50 MB, which is the limit.');
+    }
+    const text = await readFile(path, 'utf8');
+    return runner.addData(fileName, readDataFile(text, /\.json$/i.test(fileName)));
+  } catch (error) {
+    throw new AppError(
+      'invalid_input',
+      `“${fileName}” cannot be used. ${error instanceof Error ? error.message : ''}`.trim(),
+    );
+  }
+}
+
+export async function saveResults(
+  runner: RunnerService,
+  runId: string,
+  format: RunExport,
+): Promise<string | null> {
+  const window = parentWindow();
+  const { name, text } = runner.write(runId, format);
+  if (!window) return null;
+  const { filePath } = await dialog.showSaveDialog(window, {
+    title: 'Export results',
+    defaultPath: join(app.getPath('downloads'), `${safeName(name) || 'Run'} results.${format}`),
+  });
+  if (!filePath) return null;
+  try {
+    // Without the mark at the start, Excel shows accents in a CSV file wrongly.
+    await writeFile(filePath, format === 'csv' ? `\uFEFF${text}` : text);
   } catch (error) {
     throw new AppError('not_allowed', `The file was not saved. ${(error as Error).message}`);
   }

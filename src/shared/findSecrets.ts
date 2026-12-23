@@ -1,5 +1,5 @@
 import type { HeaderList } from './records.ts';
-import type { RequestContent, Row } from './requests.ts';
+import type { RequestContent, RequestData, Row } from './requests.ts';
 import { variablePattern } from './variables.ts';
 
 /** Names what looks like a secret and where. Never holds the value itself. */
@@ -54,8 +54,28 @@ export function hasSecretText(text: string): boolean {
 const inRows = (what: string, rows: readonly Pick<Row, 'key' | 'value'>[]): SecretPlace[] =>
   rows.filter(({ key, value }) => looksSecret(key, value)).map(({ key }) => `${what} “${key}”`);
 
+/** Secrets typed into code: `token = '…'`, `{ password: '…' }` and `set('token', '…')`. */
+export function hasSecretInScript(source: string): boolean {
+  const checked = source.slice(0, MAX_TEXT);
+  if (hasSecretText(checked)) return true;
+  const quoted = String.raw`(["'\x60])((?:(?!\2)[^\\\n]){1,2000})\2`;
+  const named = new RegExp(String.raw`([\w$-]{1,60})["']?\]?\s*[:=,]\s*${quoted}`, 'g');
+  for (const [, name = '', , value = ''] of checked.matchAll(named)) {
+    if (looksSecret(name, value)) return true;
+  }
+  return false;
+}
+
+export const findInScripts = ({
+  preRequestScript,
+  testScript,
+}: Pick<RequestContent, 'preRequestScript' | 'testScript'>): SecretPlace[] => [
+  ...(hasSecretInScript(preRequestScript) ? ['Pre-request script'] : []),
+  ...(hasSecretInScript(testScript) ? ['Test script'] : []),
+];
+
 /** Likely secrets in a request. Those in auth fields are always left out when sharing. */
-export function findInRequest(request: RequestContent): SecretPlace[] {
+export function findInRequest(request: RequestData): SecretPlace[] {
   const { url, headers, params, pathVariables, body, description } = request;
   const places = [
     ...inRows('Header', headers),

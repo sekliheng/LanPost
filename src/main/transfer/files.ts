@@ -10,6 +10,7 @@ import { writePostman } from '../../shared/transfer/postmanExport.ts';
 import type { Imported } from '../../shared/transfer/readImport.ts';
 import { Report } from '../../shared/transfer/report.ts';
 import { countItems } from '../../shared/transfer/tree.ts';
+import { scriptsIn } from '../services/transfer.ts';
 import { AppError } from '../services/errors.ts';
 import type { Services } from '../services/index.ts';
 import type { WorkerAnswer } from './importWorker.ts';
@@ -86,7 +87,8 @@ export class TransferFiles {
     if (kind !== 'project') {
       const { name, variables } = imported.environment;
       const counts = { ...noCounts, variables: variables.length };
-      return { importId: id, kind, format, fileName, name, counts, report };
+      const hasScripts = false;
+      return { importId: id, kind, format, fileName, name, counts, hasScripts, report };
     }
     const { name, items, environments, documents, variables } = imported.project;
     const counts = {
@@ -95,13 +97,15 @@ export class TransferFiles {
       documents: documents.length,
       variables: variables.length,
     };
-    return { importId: id, kind, format, fileName, name, counts, report };
+    const hasScripts = scriptsIn(imported.project).some((script) => script !== '');
+    return { importId: id, kind, format, fileName, name, counts, hasScripts, report };
   }
 
   async confirmImport({
     importId,
     workspaceId,
     projectId,
+    isTrusted,
   }: IpcInput<'import:confirm'>): Promise<IpcOutput<'import:confirm'>> {
     const { transfer, localActor } = this.#services;
     const waiting = this.#waiting;
@@ -115,7 +119,9 @@ export class TransferFiles {
       switch (imported.kind) {
         case 'project': {
           const { project, secrets } = imported;
-          const item = await transfer.addProject(workspaceId, project, secrets, localActor);
+          const item = await transfer.addProject(
+            ...([workspaceId, project, secrets, localActor, isTrusted] as const),
+          );
           return { item, turnedOff: 0 };
         }
         case 'environment': {

@@ -10,6 +10,7 @@ import { LocalValues, type Encryptor } from './localValues.ts';
 import { RecordStore, type Actor } from './recordStore.ts';
 import { PeerService } from './peers.ts';
 import { SharedProjects } from './sharedProjects.ts';
+import { ScriptTrust } from './scripts.ts';
 import { SettingsService } from './settings.ts';
 import { TabService } from './tabs.ts';
 import { TransferService } from './transfer.ts';
@@ -32,6 +33,7 @@ export interface Services {
   peers: PeerService;
   sharedProjects: SharedProjects;
   transfer: TransferService;
+  scriptTrust: ScriptTrust;
 }
 
 export function createServices(db: Db, encryptor: Encryptor): Services {
@@ -43,6 +45,7 @@ export function createServices(db: Db, encryptor: Encryptor): Services {
   workspaces.ensureOne(localActor);
   localValues.removeUnusedSecrets();
   const variables = new VariableService(records, events, localValues);
+  const scriptTrust = new ScriptTrust(db);
   const library = new LibraryService(db, records, workspaces, variables, localValues);
   return {
     events,
@@ -51,14 +54,15 @@ export function createServices(db: Db, encryptor: Encryptor): Services {
     settings: new SettingsService(db, events, localValues),
     workspaces,
     library,
-    edits: new EditService(library, variables),
+    edits: new EditService(library, variables, scriptTrust, localActor),
     activity: new ActivityService(db),
     variables,
     cookies: new CookieService(db, events, encryptor, localActor),
     tabs: new TabService(db),
     history: new HistoryService(db, events),
     peers: new PeerService(db, encryptor, localActor.deviceId),
-    sharedProjects: new SharedProjects(db, records, localValues),
-    transfer: new TransferService(db, records, library, localValues),
+    sharedProjects: new SharedProjects(db, records, localValues, scriptTrust),
+    transfer: new TransferService(db, records, library, localValues, scriptTrust),
+    scriptTrust,
   };
 }

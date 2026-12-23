@@ -1,10 +1,11 @@
 import type { Auth, SecretText } from '../../shared/auth.ts';
 import { replaceLinks } from '../../shared/documentLinks.ts';
 import type { RecordRef, Variable } from '../../shared/records.ts';
-import type { RequestContent } from '../../shared/requests.ts';
+import type { RequestData } from '../../shared/requests.ts';
 import { safeContent } from '../../shared/transfer/clean.ts';
 import type {
   ProjectTree,
+  Scripts,
   Secrets,
   TreeEnvironment,
   TreeItem,
@@ -21,7 +22,7 @@ import {
 } from './library.ts';
 import { AUTH_FIELD, type LocalValues } from './localValues.ts';
 import type { Actor, RecordStore } from './recordStore.ts';
-import { readScripts, writeScripts } from './scripts.ts';
+import type { ScriptTrust } from './scripts.ts';
 import { environmentType, LOCAL_FIELD, variableType, type VariableOwner } from './variables.ts';
 
 /** Encrypted already, because a database transaction cannot wait for that. */
@@ -33,8 +34,16 @@ export class TransferService {
   readonly #records: RecordStore;
   readonly #library: LibraryService;
   readonly #local: LocalValues;
+  readonly #trust: ScriptTrust;
 
-  constructor(db: Db, records: RecordStore, library: LibraryService, local: LocalValues) {
+  constructor(
+    db: Db,
+    records: RecordStore,
+    library: LibraryService,
+    local: LocalValues,
+    trust: ScriptTrust,
+  ) {
+    this.#trust = trust;
     this.#db = db;
     this.#records = records;
     this.#library = library;
@@ -57,7 +66,7 @@ export class TransferService {
       if (id) needed.add(id);
       return auth;
     };
-    const contentOf = (record: RequestContent): RequestContent => {
+    const contentOf = (record: RequestData): RequestData => {
       const { description, method, url, params, pathVariables, headers, body, auth, settings } =
         record;
       const content = { description, method, url, params, pathVariables, headers, body, settings };
@@ -76,7 +85,7 @@ export class TransferService {
         const { id, name } = item;
         if ('parentId' in item) {
           const { description, auth } = item;
-          const scripts = readScripts(this.#db, 'folders', id);
+          const scripts = scriptsOf(item);
           const fields = { type: 'folder', name, description, scripts } as const;
           return { ...fields, auth: authOf(auth), items: itemsIn(id) };
         }
@@ -93,7 +102,7 @@ export class TransferService {
               ]),
           body: Buffer.from(this.#library.getExampleBody(example.id)).toString('base64'),
         }));
-        const scripts = readScripts(this.#db, 'requests', id);
+        const scripts = scriptsOf(item);
         return { type: 'request', id, name, content: contentOf(item), scripts, examples };
       });
     };
@@ -115,7 +124,7 @@ export class TransferService {
       name: project.name,
       description: project.description,
       auth: authOf(project.auth),
-      scripts: readScripts(this.#db, 'projects', projectId),
+      scripts: scriptsOf(project),
       items: itemsIn(null),
       documents: this.#records
         .list(documentType, { projectId })
@@ -136,20 +145,27 @@ export class TransferService {
     return { tree, secrets };
   }
 
-  /** Adds a project. All of it is saved, or nothing. */
+  /**
+   * Adds a project. All of it is saved, or nothing. Unless `isTrusted`, the user is asked before
+   * its scripts run.
+   */
   async addProject(
     workspaceId: string,
     tree: ProjectTree,
     secrets: Secrets,
     actor: Actor,
+    isTrusted = false,
   ): Promise<RecordRef> {
     const variables = [tree, ...tree.environments].flatMap((owner) => owner.variables);
     const sealed = await this.#seal(variables, secrets);
     return this.#records.transaction(() => {
       const { id } = this.#library.createProject(workspaceId, tree.name, actor);
       const { description, auth } = tree;
-      this.#records.update(projectType, id, { description, auth }, actor);
-      writeScripts(this.#db, 'projects', id, tree.scripts);
+      const fields = { description, auth, ...asFields(tree.scripts) };
+      this.#records.update(projectType, id, fields, actor);
+      const scripts = scriptsIn(tree);
+      if (isTrusted) this.#trust.approve(scripts);
+      else for (const script of scripts) this.#trust.addForeign(script, null);
       for (const secretId of secrets.keys()) this.#put(secretId, AUTH_FIELD, sealed.get(secretId));
 
       const copies = new Map<string, string>();
@@ -222,19 +238,19 @@ export class TransferService {
       const position = index + 1;
       if (item.type === 'folder') {
         const { description, auth } = item;
-        const fields = { projectId, parentId: folderId, name, description, auth, position };
+        const place = { projectId, parentId: folderId, position };
+        const fields = { ...place, name, description, auth, ...asFields(item.scripts) };
         const folder = this.#records.create(folderType, fields, actor);
-        writeScripts(this.#db, 'folders', folder.id, item.scripts);
         this.#addItems(item.items, projectId, folder.id, copies, actor);
         return;
       }
-      const fields = { projectId, folderId, name, ...item.content, position };
+      const place = { projectId, folderId, position };
+      const fields = { ...place, name, ...item.content, ...asFields(item.scripts) };
       const request = this.#records.create(requestType, fields, actor);
       copies.set(item.id, request.id);
-      writeScripts(this.#db, 'requests', request.id, item.scripts);
       item.examples.forEach(({ body, ...example }, i) => {
-        const place = { requestId: request.id, position: i + 1 };
-        const { id } = this.#records.create(exampleType, { ...example, ...place }, actor);
+        const owner = { requestId: request.id, position: i + 1 };
+        const { id } = this.#records.create(exampleType, { ...example, ...owner }, actor);
         const setBody = this.#db.prepare('UPDATE examples SET body = ? WHERE id = ?');
         setBody.run(Buffer.from(body, 'base64'), id);
       });
@@ -277,6 +293,22 @@ export class TransferService {
     });
   }
 }
+
+const scriptsOf = (record: { preRequestScript: string; testScript: string }): Scripts => ({
+  preRequest: record.preRequestScript,
+  test: record.testScript,
+});
+const asFields = ({ preRequest, test }: Scripts) => ({
+  preRequestScript: preRequest,
+  testScript: test,
+});
+
+/** Every script in a project, folder or request. */
+export const scriptsIn = (item: { scripts: Scripts; items?: readonly TreeItem[] }): string[] => [
+  item.scripts.preRequest,
+  item.scripts.test,
+  ...(item.items ?? []).flatMap(scriptsIn),
+];
 
 /** The password or token in auth settings, if that kind has one. */
 export function secretOf(auth: Auth): SecretText | undefined {

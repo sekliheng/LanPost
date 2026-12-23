@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { authSchema } from './auth.ts';
-import { requestContentSchema } from './requests.ts';
+import { requestContentSchema, requestDataSchema, scriptSchema } from './requests.ts';
 
 /** Fields every stored record carries. LAN sync relies on them. */
 export const recordMetaSchema = z.object({
@@ -21,6 +21,9 @@ export const recordNameSchema = z
 
 const named = recordMetaSchema.extend({ name: recordNameSchema, position: z.number() });
 
+/** Scripts of a project or folder run for every request in it. */
+const scripts = { preRequestScript: scriptSchema, testScript: scriptSchema };
+
 export const workspaceSchema = named.extend({ description: z.string() });
 export type Workspace = z.infer<typeof workspaceSchema>;
 
@@ -30,6 +33,7 @@ export const projectSchema = named.extend({
   hostPeerId: z.uuid().nullable(),
   description: z.string(),
   auth: authSchema,
+  ...scripts,
 });
 export type Project = z.infer<typeof projectSchema>;
 
@@ -38,6 +42,7 @@ export const folderSchema = named.extend({
   parentId: z.uuid().nullable(),
   description: z.string(),
   auth: authSchema,
+  ...scripts,
 });
 export type Folder = z.infer<typeof folderSchema>;
 
@@ -54,7 +59,7 @@ export type HeaderList = z.infer<typeof headerListSchema>;
 /** A saved response. The body is loaded separately because it can be large. */
 export const exampleSchema = named.extend({
   requestId: z.uuid(),
-  request: requestContentSchema,
+  request: requestDataSchema,
   status: z.number().int(),
   statusText: z.string(),
   headers: headerListSchema,
@@ -98,6 +103,16 @@ export const variableSchema = recordMetaSchema.extend({
   position: z.number(),
 });
 export type Variable = z.infer<typeof variableSchema>;
+
+/** A variable that a script made here. Others who work on the project do not get it. */
+export const scriptVariableSchema = z.object({
+  /** The environment or project it belongs to. */
+  ownerId: z.uuid(),
+  key: variableKeySchema,
+  /** Null for a secret, whose value is not told. */
+  value: z.string().nullable(),
+});
+export type ScriptVariable = z.infer<typeof scriptVariableSchema>;
 
 /** This computer's own value for a variable. Of a secret, only its existence is told. */
 export const localVariableSchema = z.discriminatedUnion('kind', [
@@ -148,6 +163,7 @@ export const librarySchema = z.object({
   environments: z.array(environmentSchema),
   variables: z.array(variableSchema),
   localVariables: z.array(localVariableSchema),
+  scriptVariables: z.array(scriptVariableSchema),
 });
 /** Everything the UI keeps in memory, for all workspaces. */
 export type Library = z.infer<typeof librarySchema>;

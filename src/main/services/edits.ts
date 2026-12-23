@@ -1,9 +1,13 @@
 import type { Edit, EditResult } from '../../shared/edits.ts';
 import type { RecordRef } from '../../shared/records.ts';
+import type { RequestContent } from '../../shared/requests.ts';
 import { AppError } from './errors.ts';
 import type { LibraryService } from './library.ts';
 import type { Actor } from './recordStore.ts';
+import type { ScriptTrust } from './scripts.ts';
 import type { VariableService } from './variables.ts';
+
+type Scripts = Pick<RequestContent, 'preRequestScript' | 'testScript'>;
 
 /** Whose data an edit changes. */
 export interface Target {
@@ -19,8 +23,17 @@ const onlyInside = 'Items can only be moved within a shared project. Save a copy
 export class EditService {
   readonly #library: LibraryService;
   readonly #variables: VariableService;
+  readonly #trust: ScriptTrust;
+  readonly #localActor: Actor;
 
-  constructor(library: LibraryService, variables: VariableService) {
+  constructor(
+    library: LibraryService,
+    variables: VariableService,
+    trust: ScriptTrust,
+    localActor: Actor,
+  ) {
+    this.#trust = trust;
+    this.#localActor = localActor;
     this.#library = library;
     this.#variables = variables;
   }
@@ -47,6 +60,7 @@ export class EditService {
    */
   async apply(edit: Edit, actor: Actor, rootId: string | null = null): Promise<EditResult> {
     if (rootId !== null) this.#checkReach(edit, rootId);
+    this.noteScripts(edit, actor);
     const library = this.#library;
     const variables = this.#variables;
     const made = (type: RecordRef['type'], { id }: { id: string }): EditResult => [{ type, id }];
@@ -81,6 +95,9 @@ export class EditService {
       case 'updateAuth':
         library.updateAuth(edit.item, edit.auth, actor, edit.base);
         return [];
+      case 'updateScripts':
+        library.updateScripts(edit.item, edit.changes, actor, edit.base);
+        return [];
       case 'updateVariable':
         variables.update(edit.id, edit.changes, actor, edit.base);
         return [];
@@ -103,6 +120,26 @@ export class EditService {
     }
   }
 
+  /** Remembers who wrote the scripts in an edit, also in one that the owner will apply. */
+  noteScripts(edit: Edit, actor: Actor): void {
+    const [item, scripts]: [RecordRef | null, Partial<Scripts>] =
+      edit.kind === 'createRequest'
+        ? [null, edit.content]
+        : edit.kind === 'updateRequest'
+          ? [{ type: 'request', id: edit.id }, edit.changes]
+          : edit.kind === 'updateScripts'
+            ? [edit.item, edit.changes]
+            : [null, {}];
+    const before = item && this.#library.scriptsOf(item);
+    for (const field of ['preRequestScript', 'testScript'] as const) {
+      const source = scripts[field];
+      if (source === undefined) continue;
+      if (actor.deviceId === this.#localActor.deviceId) {
+        this.#trust.addOwn(source, before?.[field] ?? '');
+      } else this.#trust.addForeign(source, actor.deviceId);
+    }
+  }
+
   #checkReach(edit: Edit, rootId: string): void {
     const refs = refsOf(edit);
     const isInReach = refs.every((ref) => this.#library.isIn(rootId, ref));
@@ -113,7 +150,7 @@ export class EditService {
       );
     }
     const isWhole = 'item' in edit && edit.item.id === rootId;
-    const canChangeRoot = edit.kind === 'rename' || edit.kind === 'updateAuth';
+    const canChangeRoot = ['rename', 'updateAuth', 'updateScripts'].includes(edit.kind);
     if (isWhole && !canChangeRoot) {
       throw new AppError('not_allowed', 'Only the owner can do this with what they share.');
     }
@@ -143,6 +180,7 @@ function refsOf(edit: Edit): RecordRef[] {
     case 'setSecret':
       return [{ type: 'variable', id: edit.id }];
     case 'updateAuth':
+    case 'updateScripts':
     case 'rename':
     case 'duplicate':
     case 'delete':

@@ -12,7 +12,7 @@ import { Client } from 'undici';
 import { headerValue } from '../../shared/headers.ts';
 import type { Exchange, Failure, Timing } from '../../shared/http.ts';
 import type { HeaderList } from '../../shared/records.ts';
-import { methodSchema, type RequestContent } from '../../shared/requests.ts';
+import { methodSchema, type RequestData } from '../../shared/requests.ts';
 import { resolveUrl } from '../../shared/url.ts';
 import { prepareBody, type FindFile, type PreparedBody } from './body.ts';
 import type { BodyWriter, StoredBody } from './bodyStore.ts';
@@ -42,7 +42,7 @@ export interface Cookies {
 }
 
 export interface EngineInput {
-  request: RequestContent;
+  request: RequestData;
   /** Headers from the auth settings. Not passed on to another server. */
   credentials?: HeaderList;
   cookies?: Cookies;

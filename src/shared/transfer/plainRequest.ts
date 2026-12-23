@@ -1,6 +1,6 @@
 import type { Auth, SecretText } from '../auth.ts';
 import type { HeaderList } from '../records.ts';
-import type { RequestContent } from '../requests.ts';
+import type { RequestData } from '../requests.ts';
 import { resolveUrl } from '../url.ts';
 import { variablePattern } from '../variables.ts';
 import { fileNameOf } from './tree.ts';
@@ -46,7 +46,7 @@ const contentTypes = {
  * is not a variable, which can be a placeholder. Throws a `UrlError` if the URL cannot be used.
  */
 export function plainRequest(
-  request: RequestContent,
+  request: RequestData,
   auth: Auth,
   secretOf: (secret: SecretText, what: string) => string,
 ): { plain: PlainRequest; notes: string[] } {
@@ -139,7 +139,7 @@ export function plainRequest(
 
 const fileNote = 'Files are named without their folder. Run the code where the files are.';
 
-function plainUrl({ url, pathVariables }: RequestContent): string {
+function plainUrl({ url, pathVariables }: RequestData): string {
   const { hide, show } = new Placeholders();
   const hidden = hide(url.trim());
   // The first variable often holds "https://" and the host.

@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, copyFileSync } from 'node:fs';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
@@ -17,6 +17,8 @@ export class DatabaseTooNewError extends Error {
   override name = 'DatabaseTooNewError';
 }
 
+export const sha256 = (text: string) => createHash('sha256').update(text).digest('hex');
+
 const backupFolder = (folder: string) => join(folder, 'backups');
 
 /** Opens the database in `folder`, checks it, and brings it up to the current version. */
@@ -31,6 +33,8 @@ export function openDatabase(folder: string, migrations = allMigrations): Db {
     // FULL also protects the last saved change against power loss, not only app crashes.
     db.pragma('synchronous = FULL');
     db.pragma('busy_timeout = 5000');
+    // Used by a migration.
+    db.function('sha256', { deterministic: true }, (text) => sha256(String(text)));
     const check = db.pragma('quick_check(1)', { simple: true });
     if (check !== 'ok') throw new DatabaseDamagedError(String(check));
     migrate(db, folder, migrations);

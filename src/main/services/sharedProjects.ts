@@ -4,11 +4,13 @@ import type { RecordMeta, RecordRef } from '../../shared/records.ts';
 import { documentType, exampleTypeFor, folderType, projectType, requestType } from './library.ts';
 import type { LocalValues } from './localValues.ts';
 import type { RecordStore, RecordType } from './recordStore.ts';
+import type { ScriptTrust } from './scripts.ts';
 import { environmentType, LOCAL_FIELD, variableType } from './variables.ts';
 import type { FoundSecret } from '../../shared/ipc.ts';
 import {
   findInRequest,
   findInResponse,
+  findInScripts,
   hasSecretText,
   looksSecret,
 } from '../../shared/findSecrets.ts';
@@ -30,7 +32,10 @@ export class SharedProjects {
   readonly #local: LocalValues;
   readonly #exampleType: ReturnType<typeof exampleTypeFor>;
 
-  constructor(db: Db, records: RecordStore, local: LocalValues) {
+  readonly #trust: ScriptTrust;
+
+  constructor(db: Db, records: RecordStore, local: LocalValues, trust: ScriptTrust) {
+    this.#trust = trust;
     this.#db = db;
     this.#records = records;
     this.#local = local;
@@ -104,7 +109,7 @@ export class SharedProjects {
       const item = this.read({ type, id });
       const places =
         item.type === 'request'
-          ? findInRequest(item.record)
+          ? [...findInRequest(item.record), ...findInScripts(item.record)]
           : item.type === 'example'
             ? [
                 ...findInRequest(item.record.request),
@@ -112,9 +117,11 @@ export class SharedProjects {
               ]
             : item.type === 'variable' && looksSecret(item.record.key, item.record.value)
               ? ['Shared value']
-              : item.type === 'document' && hasSecretText(item.record.content)
-                ? ['Text']
-                : [];
+              : item.type === 'project' || item.type === 'folder'
+                ? findInScripts(item.record)
+                : item.type === 'document' && hasSecretText(item.record.content)
+                  ? ['Text']
+                  : [];
       const name = 'name' in item.record ? item.record.name : item.record.key;
       return places.length > 0 ? [{ item: { type, id }, name, places }] : [];
     });
@@ -175,8 +182,10 @@ export class SharedProjects {
     this.#records.transaction(() => {
       // Children first, so each one can still be read.
       const entries = this.index(rootId).reverse();
-      for (const { type, id } of entries)
+      for (const { type, id } of entries) {
         if (type === 'variable') this.#local.delete(id, LOCAL_FIELD);
+        if (type === 'project' || type === 'environment') this.#local.deleteAll(id);
+      }
       this.#remove(rootId, entries);
     });
   }
@@ -202,6 +211,12 @@ export class SharedProjects {
 
   #put(peerId: string, workspaceId: string, rootId: string, item: SharedItem): void {
     this.#checkOwner(peerId, item.type, item.record.id);
+    if ('testScript' in item.record) {
+      const { preRequestScript, testScript, updatedBy } = item.record;
+      for (const script of [preRequestScript, testScript]) {
+        this.#trust.addForeign(script, updatedBy);
+      }
+    }
     const owner = item.type === 'project' ? item.record.id : undefined;
     if (owner !== undefined && owner !== rootId) throw foreign();
     switch (item.type) {

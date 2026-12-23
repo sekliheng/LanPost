@@ -1,5 +1,6 @@
 import type { Exchange, Failure } from '../../shared/http.ts';
 import type { HeaderList } from '../../shared/records.ts';
+import type { ScriptReport } from '../../shared/scripts.ts';
 import { encodeInQuery } from '../../shared/resolveRequest.ts';
 
 export const MASK = '••••••';
@@ -42,6 +43,18 @@ export class Masker {
       requestHeaders: headers(exchange.requestHeaders),
       requestBody: this.text(exchange.requestBody),
       responseHeaders: headers(exchange.responseHeaders),
+    };
+  }
+
+  report({ tests, logs, errors }: ScriptReport): ScriptReport {
+    return {
+      tests: tests.map((test) => ({
+        ...test,
+        name: this.text(test.name),
+        message: this.text(test.message),
+      })),
+      logs: logs.map((line) => ({ ...line, text: this.text(line.text) })),
+      errors: errors.map((error) => ({ ...error, message: this.text(error.message) })),
     };
   }
 

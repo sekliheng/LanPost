@@ -15,6 +15,8 @@ export type EditorHandle = {
   find: () => void;
   /** Puts text where the cursor is. */
   insert: (text: string) => void;
+  /** Adds lines at the end. */
+  append: (text: string) => void;
 };
 
 export function CodeEditor({
@@ -86,6 +88,17 @@ export function CodeEditor({
         insert: (text) => {
           const range = created.getSelection();
           if (range) created.executeEdits('insert', [{ range, text, forceMoveMarkers: true }]);
+          created.focus();
+        },
+        append: (text) => {
+          const model = created.getModel();
+          if (!model) return;
+          const range = model.getFullModelRange().collapseToEnd();
+          const start = range.endColumn > 1 ? '\n' : '';
+          created.executeEdits('append', [{ range, text: `${start}${text}\n` }]);
+          const end = model.getFullModelRange().getEndPosition();
+          created.setPosition(end);
+          created.revealPosition(end);
           created.focus();
         },
       };

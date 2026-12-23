@@ -89,3 +89,10 @@ export async function enterName(page: Page, name: string): Promise<void> {
 export async function chooseFromMenu(page: Page, label: string): Promise<void> {
   await page.getByRole('menuitem', { name: label }).click();
 }
+
+/** Answers the file dialogs of the system, which tests cannot click. */
+export const answerDialogs = (app: ElectronApplication, path: string) =>
+  app.evaluate(({ dialog }, file) => {
+    dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [file] });
+    dialog.showSaveDialog = () => Promise.resolve({ canceled: false, filePath: file });
+  }, path);

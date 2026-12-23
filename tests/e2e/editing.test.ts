@@ -77,11 +77,11 @@ test('an editor changes a project, and both settle a conflict', async ({ launch 
 test('two people type in the same variable, and one decides', async ({ launch }) => {
   const [{ page: a }, { page: b }] = await Promise.all([launch('a', 'Ann'), launch('b', 'Bob')]);
   await shareWithBob(a, b, 'http://localhost/one', 'editor');
-  await choose(a, 'Shop', 'Auth and variables');
+  await choose(a, 'Shop', 'Auth, scripts and variables');
   await a.getByLabel('New variable name').fill('base');
   await a.getByLabel('New variable value').fill('start');
   await a.keyboard.press('Enter');
-  await choose(b, 'Shop', 'Auth and variables');
+  await choose(b, 'Shop', 'Auth, scripts and variables');
   const value = (page: Page) => page.getByLabel('variable 1 shared value');
   await expect(value(b)).toHaveValue('start');
 

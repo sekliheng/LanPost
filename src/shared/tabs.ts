@@ -13,6 +13,8 @@ export const tabSchema = z.object({
     'activity',
     /** Generated API docs of a project. */
     'docs',
+    /** Sends the requests of a project or folder in order. */
+    'runner',
     'environment',
     'globals',
     'cookies',

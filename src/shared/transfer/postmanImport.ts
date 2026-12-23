@@ -1,16 +1,18 @@
 import { emptyAuth, type Auth } from '../auth.ts';
 import { looksSecret } from '../findSecrets.ts';
+import { unsupportedCalls } from '../scripts.ts';
 import type { HeaderList } from '../records.ts';
 import { variableKeySchema } from '../records.ts';
 import {
-  emptyRequest,
+  emptyRequestData,
   newFormRow,
   newRow,
   type Body,
   type FormRow,
   type PathVariable,
   type RawLanguage,
-  type RequestContent,
+  MAX_SCRIPT,
+  type RequestData,
   type Row,
 } from '../requests.ts';
 import { paramsFromUrl, pathVariableNames, pathVariablesFromUrl, urlWithParams } from '../url.ts';
@@ -164,7 +166,7 @@ class CollectionReader {
     return { type: 'request', id: crypto.randomUUID(), name, content, scripts, examples };
   }
 
-  #settings(source: Fields, content: RequestContent, here: string): void {
+  #settings(source: Fields, content: RequestData, here: string): void {
     const { followRedirects, strictSSL, disableBodyPruning, ...others } = source;
     // This app always sends the body that was entered.
     void disableBodyPruning;
@@ -178,12 +180,12 @@ class CollectionReader {
     }
   }
 
-  #content(source: unknown, here: string): RequestContent {
+  #content(source: unknown, here: string): RequestData {
     // A request can be just its URL.
     const request = typeof source === 'string' ? { url: source } : asFields(source);
     this.#report.unknown(request, inRequest, here);
-    const content: RequestContent = {
-      ...emptyRequest(),
+    const content: RequestData = {
+      ...emptyRequestData(),
       ...this.#url(request['url'], here),
       method: (asText(request['method']) || 'GET').toUpperCase(),
       headers: this.#headers(request['header']),
@@ -204,7 +206,7 @@ class CollectionReader {
     return content;
   }
 
-  #url(source: unknown, here: string): Pick<RequestContent, 'url' | 'params' | 'pathVariables'> {
+  #url(source: unknown, here: string): Pick<RequestData, 'url' | 'params' | 'pathVariables'> {
     const parts = typeof source === 'string' ? { raw: source } : asFields(source);
     let url = asText(parts['raw']).trim() || this.#join(parts);
     let params = paramsFromUrl(url, []);
@@ -354,7 +356,7 @@ class CollectionReader {
     return { fileId: crypto.randomUUID(), fileName };
   }
 
-  #example(source: Fields, content: RequestContent, here: string): TreeExample[] {
+  #example(source: Fields, content: RequestData, here: string): TreeExample[] {
     const name = safeName(source['name'], 'Example');
     const place = `${here} / ${name}`;
     this.#report.unknown(source, inResponse, place);
@@ -394,8 +396,19 @@ class CollectionReader {
         this.#report.skipped(`A script for “${asText(event['listen']).slice(0, 60)}”.`, here);
         continue;
       }
-      scripts[field] = scripts[field] === '' ? text : `${scripts[field]}\n\n${text}`;
-      this.#report.changed('Scripts are kept, but do not run until scripts are supported.', here);
+      const all = scripts[field] === '' ? text : `${scripts[field]}\n\n${text}`;
+      if (all.length > MAX_SCRIPT) {
+        this.#report.skipped('A script with more than 1 million characters.', here);
+        continue;
+      }
+      scripts[field] = all;
+      const calls = unsupportedCalls(text);
+      if (calls.length > 0) {
+        this.#report.changed(
+          `Scripts use ${calls.join(', ')}, which does not work here. They stop there with an error.`,
+          here,
+        );
+      }
     }
     return scripts;
   }

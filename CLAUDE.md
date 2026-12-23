@@ -4,6 +4,7 @@ Local-first desktop API client (macOS, Windows) with direct computer-to-computer
 
 - Phases and progress: `docs/PLAN.md`
 - Choices and reasons: `docs/DECISIONS.md`
+- What scripts can do: `docs/SCRIPTING.md`
 
 ## How we work
 
@@ -16,7 +17,7 @@ Local-first desktop API client (macOS, Windows) with direct computer-to-computer
 
 ## Stack
 
-Electron, electron-vite, electron-builder · React, TypeScript (strict), Tailwind CSS, Radix, Zustand · better-sqlite3 · Monaco (bundled) · undici, ws, bonjour-service · quickjs-emscripten · zod · yaml · Vitest, Playwright
+Electron, electron-vite, electron-builder · React, TypeScript (strict), Tailwind CSS, Radix, Zustand · better-sqlite3 · Monaco (bundled) · undici, ws, bonjour-service · quickjs-emscripten, chai · zod · yaml · Vitest, Playwright
 
 Pinned for a reason:
 

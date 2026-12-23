@@ -319,6 +319,7 @@ export class LanService {
     if (role !== 'editor') {
       throw new AppError('not_allowed', 'You can view this, but not change it.');
     }
+    edits.noteScripts(edit, localActor);
     // Passwords and file locations stay here. They are found again under the ID that comes back.
     const known = sharedProjects.privateIds(rootId);
     replaceEditIds(edit, (id) => {

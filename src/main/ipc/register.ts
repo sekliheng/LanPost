@@ -9,6 +9,7 @@ import {
 import type { BodyStore } from '../http/bodyStore.ts';
 import type { LanService } from '../lan/service.ts';
 import type { OAuthService } from '../http/oauth.ts';
+import type { RunnerService } from '../http/runner.ts';
 import type { HttpService } from '../http/service.ts';
 import { isUiUrl } from '../security.ts';
 import { generateCode } from '../http/code.ts';
@@ -17,11 +18,12 @@ import { AUTH_FIELD } from '../services/localValues.ts';
 import type { Services } from '../services/index.ts';
 import { TransferFiles } from '../transfer/files.ts';
 import { dispatch, type Handlers } from './dispatch.ts';
-import { chooseFile, saveResponse } from './files.ts';
+import { chooseData, chooseFile, saveResponse, saveResults } from './files.ts';
 
 interface Dependencies {
   services: Services;
   http: HttpService;
+  runner: RunnerService;
   oauth: OAuthService;
   bodies: BodyStore;
   profile: string;
@@ -30,7 +32,7 @@ interface Dependencies {
 }
 
 export function registerIpc(dependencies: Dependencies): void {
-  const { services, http, oauth, bodies, profile, lan, openBrowser } = dependencies;
+  const { services, http, runner, oauth, bodies, profile, lan, openBrowser } = dependencies;
   const { workspaces, library, variables, cookies, tabs, history, settings } = services;
   const { localValues, localActor: me, sharedProjects } = services;
   const files = new TransferFiles(services);
@@ -59,6 +61,7 @@ export function registerIpc(dependencies: Dependencies): void {
       (await localValues.getSecret(secretId, AUTH_FIELD)) ?? null,
 
     'variables:setLocal': ({ id, value }) => variables.setLocal(id, value),
+    'variables:deleteScripted': ({ ownerId, key }) => variables.deleteSetByScript(ownerId, key),
     'variables:reveal': ({ id }) => variables.reveal(id),
 
     'examples:create': ({ requestId, name, request, responseId }) => {
@@ -84,6 +87,15 @@ export function registerIpc(dependencies: Dependencies): void {
 
     'http:send': (input) => http.send(input),
     'http:cancel': ({ sendId }) => http.cancel(sendId),
+    'scripts:approve': ({ sources }) => services.scriptTrust.approve(sources),
+
+    'runner:start': ({ runId, options }) => runner.start(runId, options),
+    'runner:stop': ({ runId }) => runner.stop(runId),
+    'runner:release': ({ runId }) => runner.release(runId),
+    'runner:chooseData': () => chooseData(runner),
+    'runner:forgetData': ({ dataId }) => runner.forgetData(dataId),
+    'runner:export': ({ runId, format }) => saveResults(runner, runId, format),
+
     'oauth:getToken': ({ flowId, auth, projectId, verifyTls }) =>
       oauth.getToken(flowId, auth, projectId, verifyTls),
     'oauth:cancel': ({ flowId }) => oauth.cancel(flowId),

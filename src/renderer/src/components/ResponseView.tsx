@@ -5,12 +5,15 @@ import { formatBytes, formatDuration } from '../../../shared/format.ts';
 import { responseCookies } from '../../../shared/headers.ts';
 import type { Exchange, Failure, SendResult } from '../../../shared/http.ts';
 import type { HeaderList } from '../../../shared/records.ts';
+import { countTests } from '../../../shared/runner.ts';
+import type { ScriptReport } from '../../../shared/scripts.ts';
 import type { RequestContent } from '../../../shared/requests.ts';
 import { cancel, saveAsExample, saveResponseToFile } from '../lib/actions.ts';
 import { prettify, readBody } from '../lib/body.ts';
 import type { ResponseState } from '../stores/tabs.ts';
 import { useUi } from '../stores/ui.ts';
 import { CodeEditor, type EditorHandle } from './CodeEditor.tsx';
+import { TestResults } from './TestResults.tsx';
 import { Button, Menu, statusColor, tabStyle, Tooltip } from './ui.tsx';
 
 export function ResponsePane({
@@ -31,7 +34,14 @@ export function ResponsePane({
     return <Sending startedAt={response.startedAt} onCancel={() => cancel(tabId)} />;
   }
   const { result, request } = response;
-  if (!result.outcome.ok) return <FailureView failure={result.outcome.failure} />;
+  if (!result.outcome.ok) {
+    return (
+      <div className="h-full overflow-y-auto">
+        <FailureView failure={result.outcome.failure} />
+        <TestResults tests={result.report.tests} errors={[]} />
+      </div>
+    );
+  }
   // The key starts each response with fresh view state.
   return (
     <Received key={result.outcome.response.id} tabId={tabId} result={result} request={request} />
@@ -59,7 +69,7 @@ function Sending({ startedAt, onCancel }: { startedAt: number; onCancel: () => v
 
 function FailureView({ failure: { kind, title, detail, hints } }: { failure: Failure }) {
   return (
-    <div role="alert" className="h-full overflow-y-auto p-6 select-text">
+    <div role="alert" className="p-6 select-text">
       <div className="mx-auto flex max-w-xl gap-3">
         <AlertCircle
           size={18}
@@ -111,6 +121,7 @@ function Received({
     <ResponseTabs
       headers={headers}
       body={body}
+      report={result.report}
       notice={
         isPartial ? (
           <>
@@ -157,13 +168,19 @@ export function ResponseTabs({
   summary,
   notice,
   isPartial = false,
+  report,
 }: {
   headers: HeaderList;
   body: Uint8Array;
+  /** What the scripts did. Left out for a saved example. */
+  report?: ScriptReport;
   summary: React.ReactNode;
   notice?: React.ReactNode;
   isPartial?: boolean;
 }) {
+  const tests = countTests(report ? [{ report }] : []);
+  const testCount = tests.passed + tests.failed;
+  const isBroken = tests.failed > 0 || (report?.errors.length ?? 0) > 0;
   const cookies = useMemo(() => responseCookies(headers), [headers]);
   return (
     <Tabs.Root defaultValue="body" className="flex h-full flex-col">
@@ -178,6 +195,17 @@ export function ResponseTabs({
           <Tabs.Trigger value="cookies" className={tabStyle}>
             Cookies{cookies.length > 0 ? ` (${cookies.length})` : ''}
           </Tabs.Trigger>
+          {report && (
+            <Tabs.Trigger value="tests" className={tabStyle}>
+              Tests
+              {testCount > 0 && (
+                <span className={tests.failed > 0 ? 'text-danger' : 'text-get'}>
+                  {` (${tests.passed}/${testCount})`}
+                </span>
+              )}
+              {isBroken && tests.failed === 0 && <span className="text-danger"> (error)</span>}
+            </Tabs.Trigger>
+          )}
         </Tabs.List>
         <div className="ml-auto flex items-center gap-3 text-xs">{summary}</div>
       </div>
@@ -219,6 +247,16 @@ export function ResponseTabs({
           />
         )}
       </Tabs.Content>
+      {report && (
+        <Tabs.Content value="tests" className="min-h-0 flex-1 overflow-y-auto">
+          <TestResults {...report} />
+          {report.tests.length + report.errors.length === 0 && (
+            <p className="p-6 text-center text-muted">
+              No tests ran. Add some in the Scripts part of the request, its folder or its project.
+            </p>
+          )}
+        </Tabs.Content>
+      )}
     </Tabs.Root>
   );
 }

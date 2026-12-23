@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react';
-import { findInRequest, hasSecretText } from '../../../shared/findSecrets.ts';
+import { findInRequest, findInScripts, hasSecretText } from '../../../shared/findSecrets.ts';
 import type { LanPeer, LanState } from '../../../shared/lan.ts';
 import type { RecordRef } from '../../../shared/records.ts';
 import { contentOf, type RequestContent } from '../../../shared/requests.ts';
@@ -59,6 +59,10 @@ export function rootOfOpenItem({ kind, recordId }: Tab, ready = getReady()): str
   if (recordId === null) return undefined;
   if (kind === 'settings' || kind === 'cookies' || kind === 'globals' || kind === 'network') {
     return undefined;
+  }
+  if (kind === 'runner') {
+    const type = ready.projects.has(recordId) ? 'project' : 'folder';
+    return ready[`${type}s`].has(recordId) ? rootOfItem({ type, id: recordId }, ready) : undefined;
   }
   if (kind === 'activity' || kind === 'docs') {
     return ready.projects.has(recordId) || ready.documents.has(recordId) ? recordId : undefined;
@@ -126,8 +130,12 @@ export function confirmSecrets(
 }
 
 export const newPlaces = (before: RequestContent | undefined, after: RequestContent): string[] => {
-  const known = new Set(before ? findInRequest(before) : []);
-  return findInRequest(after).filter((place) => !known.has(place));
+  const placesIn = (content: RequestContent) => [
+    ...findInRequest(content),
+    ...findInScripts(content),
+  ];
+  const known = new Set<string>(before ? placesIn(before) : []);
+  return placesIn(after).filter((place) => !known.has(place));
 };
 
 /** Likely secrets in an item and everything inside it. */
@@ -135,7 +143,7 @@ export function placesInside(item: RecordRef): string[] {
   const { folders, requests, documents } = getReady();
   if (item.type === 'request') {
     const request = requests.get(item.id);
-    return request ? findInRequest(contentOf(request)) : [];
+    return request ? newPlaces(undefined, contentOf(request)) : [];
   }
   if (item.type === 'document') {
     return hasSecretText(documents.get(item.id)?.content ?? '') ? ['Text'] : [];
@@ -149,7 +157,8 @@ export function placesInside(item: RecordRef): string[] {
       .filter((request) => request.folderId === item.id)
       .map(({ id }) => ({ type: 'request', id }) as const),
   ];
-  return [...new Set(inside.flatMap(placesInside))];
+  const folder = folders.get(item.id);
+  return [...new Set([...(folder ? findInScripts(folder) : []), ...inside.flatMap(placesInside)])];
 }
 
 export function describePeer(peer: LanPeer): string {

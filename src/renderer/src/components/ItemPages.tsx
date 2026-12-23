@@ -1,13 +1,18 @@
 import type { ReactNode } from 'react';
+import { hasSecretInScript } from '../../../shared/findSecrets.ts';
+import { fieldLabel } from '../../../shared/merge.ts';
+import type { Folder, Project } from '../../../shared/records.ts';
 import type { Auth } from '../../../shared/auth.ts';
 import { chooseEnvironment, edit, editField, reportFailure } from '../lib/actions.ts';
 import { describeAuth } from '../lib/comparison.ts';
 import { useDraft } from '../lib/useDraft.ts';
-import { ItemAccessContext, useAccess, useHost } from '../lib/sharing.ts';
+import { useTabMemory } from '../lib/useTabMemory.ts';
+import { ItemAccessContext, useAccess, useHost, useIsShared } from '../lib/sharing.ts';
 import { useVariableSet, VariablesContext } from '../lib/variables.ts';
 import { getReady, useReady } from '../stores/data.ts';
 import { AuthEditor } from './AuthEditor.tsx';
 import { Markdown } from './Markdown.tsx';
+import { ScriptsEditor } from './ScriptsEditor.tsx';
 import { Button } from './ui.tsx';
 import { VariablesTable } from './VariablesTable.tsx';
 
@@ -113,13 +118,102 @@ function SavedAuth({
   );
 }
 
+type ScriptField = 'preRequestScript' | 'testScript';
+
+/** One script that saves itself. A likely secret waits until the user agrees to share it. */
+function useSavedScript(
+  item: { type: 'project' | 'folder'; id: string },
+  record: Project | Folder,
+  field: ScriptField,
+  isShared: boolean,
+) {
+  const saved = record[field];
+  const [held, setHeld] = useTabMemory<string | undefined>(`${item.id}:${field}`, undefined);
+  const save = (next: string, base = record.revision) =>
+    reportFailure(
+      editField({
+        ...{ item, base, name: record.name, label: fieldLabel(field), mine: next },
+        theirs: () => getReady()[`${item.type}s`].get(item.id)?.[field] ?? '',
+        save: (revision) =>
+          edit({ kind: 'updateScripts', item, base: revision, changes: { [field]: next } }),
+      }),
+    );
+  const draft = useDraft(
+    held ?? saved,
+    (next, base) => {
+      if (isShared && hasSecretInScript(next) && !hasSecretInScript(saved)) {
+        setHeld(next);
+        return Promise.resolve();
+      }
+      setHeld(undefined);
+      return next === saved ? Promise.resolve() : save(next, base);
+    },
+    record.revision,
+  );
+  return {
+    value: draft.value,
+    change: draft.change,
+    isHeld: held !== undefined,
+    share: () => {
+      if (held === undefined) return;
+      void save(held).then(() => setHeld(undefined));
+    },
+  };
+}
+
+function SavedScripts({
+  item,
+  record,
+  projectId,
+}: {
+  item: { type: 'project' | 'folder'; id: string };
+  record: Project | Folder;
+  projectId: string;
+}) {
+  const isReadOnly = useAccess(projectId) === 'view';
+  const isShared = useIsShared(projectId);
+  const before = useSavedScript(item, record, 'preRequestScript', isShared);
+  const after = useSavedScript(item, record, 'testScript', isShared);
+  const held = [before, after].filter(({ isHeld }) => isHeld);
+  return (
+    <section className="mb-8">
+      <Heading>Scripts</Heading>
+      <p className="mb-2 text-xs text-muted">
+        They run for every request in this {item.type}. Scripts of the project come first, then
+        those of folders, then those of the request.
+      </p>
+      <div className="flex h-72 flex-col rounded border border-line">
+        <ScriptsEditor
+          memoryKey={`${item.id}:script`}
+          scripts={{ preRequestScript: before.value, testScript: after.value }}
+          {...(!isReadOnly && {
+            onChange: ({ preRequestScript, testScript }) => {
+              if (preRequestScript !== undefined) before.change(preRequestScript);
+              if (testScript !== undefined) after.change(testScript);
+            },
+          })}
+        />
+      </div>
+      {held.length > 0 && (
+        <div role="alert" className="mt-2 flex flex-wrap items-center gap-2 text-danger">
+          <span>
+            Not saved yet: this looks like it holds a secret, and the project is shared. Use a
+            secret variable instead.
+          </span>
+          <Button onClick={() => held.forEach(({ share }) => share())}>Share anyway</Button>
+        </div>
+      )}
+    </section>
+  );
+}
+
 export function ProjectPage({ id }: { id: string }) {
   const project = useReady((s) => s.projects.get(id));
   const variables = useVariableSet(id);
   if (!project) return <Gone what="project" />;
   return (
     <VariablesContext value={variables}>
-      <Page title={project.name} help="Auth and variables for everything in this project.">
+      <Page title={project.name} help="Auth, scripts and variables for everything in this project.">
         <SharedNote projectId={id} />
         <Description text={project.description} projectId={id} />
         <section className="mb-8">
@@ -132,6 +226,7 @@ export function ProjectPage({ id }: { id: string }) {
             place={{ projectId: id, folderId: null }}
           />
         </section>
+        <SavedScripts item={{ type: 'project', id }} record={project} projectId={id} />
         <section>
           <Heading>Project variables</Heading>
           <VariablesTable projectId={id} environmentId={null} />
@@ -148,16 +243,20 @@ export function FolderPage({ id }: { id: string }) {
   const place = { projectId: folder.projectId, folderId: folder.parentId };
   return (
     <VariablesContext value={variables}>
-      <Page title={folder.name} help="Auth for the requests in this folder.">
+      <Page title={folder.name} help="Auth and scripts for the requests in this folder.">
         <SharedNote projectId={folder.projectId} />
         <Description text={folder.description} projectId={folder.projectId} />
-        <SavedAuth
-          item={{ type: 'folder', id }}
-          name={folder.name}
-          revision={folder.revision}
-          auth={folder.auth}
-          place={place}
-        />
+        <section className="mb-8">
+          <Heading>Auth</Heading>
+          <SavedAuth
+            item={{ type: 'folder', id }}
+            name={folder.name}
+            revision={folder.revision}
+            auth={folder.auth}
+            place={place}
+          />
+        </section>
+        <SavedScripts item={{ type: 'folder', id }} record={folder} projectId={folder.projectId} />
       </Page>
     </VariablesContext>
   );

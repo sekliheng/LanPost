@@ -13,6 +13,7 @@ import { ProjectSidebar } from './components/ProjectSidebar.tsx';
 import { StatusBar } from './components/StatusBar.tsx';
 import { separatorStyle, TabArea } from './components/TabArea.tsx';
 import { Button } from './components/ui.tsx';
+import { followRuns } from './stores/runs.ts';
 import { followTabs, handleShortcut, runCommand, updateSettings } from './lib/actions.ts';
 import { api, messageOf } from './lib/api.ts';
 import { getReady, loadData, useReady } from './stores/data.ts';
@@ -21,6 +22,7 @@ import { notify, useUi } from './stores/ui.ts';
 async function startUp(): Promise<void> {
   await loadData();
   await followTabs();
+  followRuns();
 }
 
 // Outside React, so it runs once even when development mode renders twice.

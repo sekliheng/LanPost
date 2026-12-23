@@ -75,7 +75,42 @@ export function VariablesTable({
         The value on this computer is used instead of the shared one, and only you have it. A secret
         is encrypted and has no shared value.
       </p>
+      <MadeByScripts ownerId={environmentId ?? projectId} />
     </>
+  );
+}
+
+/** Names that only a script on this computer has set. */
+function MadeByScripts({ ownerId }: { ownerId: string | null }) {
+  const made = useReady((s) => s.scriptVariables.get(ownerId ?? ''));
+  if (!ownerId || !made || made.length === 0) return null;
+  return (
+    <section className="mt-6">
+      <h3 className="mb-1 px-2 font-semibold">Set by scripts on this computer</h3>
+      <table aria-label="Set by scripts" className="w-full table-fixed border-collapse">
+        <tbody>
+          {made.map(({ key, value }) => (
+            <tr key={key} className="border-y border-line">
+              <th className="w-1/4 truncate px-2 text-left font-normal select-text">{key}</th>
+              <td className="truncate border-x border-line px-2 select-text">
+                {value ?? <span className="text-muted">Looks secret, so it is encrypted</span>}
+              </td>
+              <td className="w-16 text-right">
+                <IconButton
+                  label={`Remove ${key}`}
+                  onClick={() => attempt(() => unwrap(api.deleteScripted({ ownerId, key })))}
+                >
+                  <Trash2 size={13} />
+                </IconButton>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="px-2 pt-2 text-xs text-muted">
+        Nobody else gets these. Add a variable with the same name above to share one.
+      </p>
+    </section>
   );
 }
 

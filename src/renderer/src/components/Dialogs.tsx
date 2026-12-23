@@ -13,6 +13,7 @@ import { api, messageOf, unwrap } from '../lib/api.ts';
 import { activeWorkspace, getReady, useReady } from '../stores/data.ts';
 import { getTab, tabContent } from '../stores/tabs.ts';
 import { closeDialog, useUi, type OpenDialog } from '../stores/ui.ts';
+import { ApproveScriptsDialog } from './ApproveScriptsDialog.tsx';
 import { CookieDialog } from './CookiesPage.tsx';
 import { CodeDialog } from './CodeDialog.tsx';
 import { CommandPalette, RequestPicker } from './CommandPalette.tsx';
@@ -50,6 +51,8 @@ export function Dialogs() {
       );
     case 'save-request':
       return <SaveRequestDialog {...dialog} />;
+    case 'approve-scripts':
+      return <ApproveScriptsDialog {...dialog} />;
     case 'share':
       return <ShareDialog rootId={dialog.rootId} />;
     case 'import':

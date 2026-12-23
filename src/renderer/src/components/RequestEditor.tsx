@@ -22,6 +22,7 @@ import { AuthEditor } from './AuthEditor.tsx';
 import { Autocomplete } from './Autocomplete.tsx';
 import { CodeEditor } from './CodeEditor.tsx';
 import { FileField } from './FileField.tsx';
+import { ScriptsEditor } from './ScriptsEditor.tsx';
 import { FormTable, KeyValueTable } from './KeyValueTable.tsx';
 import { Button, Checkbox, inputStyle, methodColor, tabStyle, Tooltip } from './ui.tsx';
 
@@ -129,6 +130,7 @@ export function RequestEditor({
     content.body.type === 'none' ? 'params' : 'body',
   );
   const { url, params, pathVariables, headers, body, auth } = content;
+  const { preRequestScript, testScript } = content;
   const edit: Edit = (changes) => editRequest(tabId, changes);
   const count = (used: number) => (used > 0 ? ` (${used})` : '');
   const enabled = (rows: readonly { enabled: boolean }[]) =>
@@ -151,6 +153,9 @@ export function RequestEditor({
         </Tabs.Trigger>
         <Tabs.Trigger value="body" className={tabStyle}>
           Body{body.type === 'none' ? '' : ' •'}
+        </Tabs.Trigger>
+        <Tabs.Trigger value="scripts" className={tabStyle}>
+          Scripts{preRequestScript.trim() || testScript.trim() ? ' •' : ''}
         </Tabs.Trigger>
         <Tabs.Trigger value="settings" className={tabStyle}>
           Settings
@@ -194,6 +199,13 @@ export function RequestEditor({
       </Tabs.Content>
       <Tabs.Content value="body" className="flex min-h-0 flex-1 flex-col">
         <BodyEditor tabId={tabId} body={body} onChange={(next) => edit({ body: next })} />
+      </Tabs.Content>
+      <Tabs.Content value="scripts" className="flex min-h-0 flex-1 flex-col">
+        <ScriptsEditor
+          memoryKey={`${tabId}:script`}
+          scripts={{ preRequestScript, testScript }}
+          onChange={edit}
+        />
       </Tabs.Content>
       <Tabs.Content value="settings" className="min-h-0 flex-1 overflow-y-auto p-4">
         <SettingsEditor content={content} edit={edit} />

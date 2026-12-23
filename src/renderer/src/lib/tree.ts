@@ -107,3 +107,33 @@ export function canDrop(
   if (item.type === 'document') return parent.type === 'project';
   return parent.type === 'project' || parent.type === 'folder';
 }
+
+export interface RunRow {
+  type: 'folder' | 'request';
+  id: string;
+  name: string;
+  /** Empty for a folder. */
+  method: string;
+  depth: number;
+  /** Itself, or every request inside a folder. */
+  requestIds: string[];
+}
+
+/** What is in a project or folder, in the order the runner sends it. */
+export function listBelow(records: Pick<Records, 'folders' | 'requests'>, id: string): RunRow[] {
+  const inside = groupBy(
+    [...records.folders.values(), ...records.requests.values()],
+    (item) => ('parentId' in item ? item.parentId : item.folderId) ?? item.projectId,
+  );
+  const visit = (parent: string, depth: number): RunRow[] =>
+    inOrder(inside.get(parent) ?? []).flatMap((item): RunRow[] => {
+      const { id, name } = item;
+      if (!('parentId' in item)) {
+        return [{ type: 'request', id, name, method: item.method, depth, requestIds: [id] }];
+      }
+      const below = visit(id, depth + 1);
+      const requestIds = below.filter((row) => row.type === 'request').map((row) => row.id);
+      return [{ type: 'folder', id, name, method: '', depth, requestIds }, ...below];
+    });
+  return visit(id, 0);
+}

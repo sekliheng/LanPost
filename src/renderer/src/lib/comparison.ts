@@ -50,6 +50,10 @@ export function describePart(content: RequestContent, part: ContentGroup): strin
       return describeBody(content.body);
     case 'auth':
       return describeAuth(content.auth);
+    case 'preRequestScript':
+      return content.preRequestScript;
+    case 'testScript':
+      return content.testScript;
     case 'settings': {
       const { timeoutMs, followRedirects, verifyTls } = content.settings;
       return [

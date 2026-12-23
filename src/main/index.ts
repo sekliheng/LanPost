@@ -14,10 +14,12 @@ import { systemEncryptor } from './encryptor.ts';
 import { BodyStore } from './http/bodyStore.ts';
 import { createNetwork } from './http/network.ts';
 import { OAuthService } from './http/oauth.ts';
+import { RunnerService } from './http/runner.ts';
 import { HttpService } from './http/service.ts';
 import { registerIpc, sendToWindows } from './ipc/register.ts';
 import { startBonjour } from './lan/discovery.ts';
 import { LanService } from './lan/service.ts';
+import { WorkerSession } from './scripts/session.ts';
 import { installMenu } from './menu.ts';
 import { profileFolder, readProfile } from './profile.ts';
 import { lockDownWebContents, registerUiScheme, serveUi } from './security.ts';
@@ -95,7 +97,10 @@ function run(profile: string, isInBackground: boolean): void {
   );
   const openBrowser = (url: string) => shell.openExternal(url);
   const oauth = new OAuthService({ services, network, bodies, openBrowser });
-  const http = new HttpService(services, network, bodies, oauth);
+  const newSession = () => new WorkerSession();
+  const tools = { services, network, bodies, oauth, newSession };
+  const http = new HttpService(tools);
+  const runner = new RunnerService(tools);
   // Tests stay on this computer. In development, two profiles on it can find each other.
   const loopback = '127.0.0.1';
   const lan = new LanService(services, {
@@ -123,7 +128,7 @@ function run(profile: string, isInBackground: boolean): void {
 
   lockDownWebContents();
   serveUi(join(import.meta.dirname, '../renderer'));
-  registerIpc({ services, http, oauth, bodies, profile, lan, openBrowser });
+  registerIpc({ services, http, runner, oauth, bodies, profile, lan, openBrowser });
   void lan.start();
   installMenu((command) => sendToWindows({ type: 'command', command }));
 

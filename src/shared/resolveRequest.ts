@@ -1,4 +1,4 @@
-import type { RequestContent, Row } from './requests.ts';
+import type { RequestData, Row } from './requests.ts';
 import { splitUrl } from './url.ts';
 import type { VariableProblem, VariableSet } from './variables.ts';
 
@@ -46,7 +46,7 @@ export class Resolver {
     return this.text(base) + (segments ? `?${segments.join('&')}` : '') + fragment;
   }
 
-  request(request: RequestContent): RequestContent {
+  request<T extends RequestData>(request: T): T {
     const rows = <T extends Row>(list: readonly T[], fill: (text: string) => string): T[] =>
       list
         .filter((row) => row.enabled)
@@ -54,7 +54,7 @@ export class Resolver {
     const strict = (text: string) => this.text(text);
     const lenient = (text: string) => this.body(text);
     const { body } = request;
-    const filled = (): RequestContent['body'] => {
+    const filled = (): RequestData['body'] => {
       switch (body.type) {
         case 'raw':
           return { ...body, text: lenient(body.text) };

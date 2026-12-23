@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import type { Cookie } from '../../../shared/cookies.ts';
 import type { ExportFormat } from '../../../shared/ipc.ts';
 import type { RequestRecord } from '../../../shared/records.ts';
+import type { ScriptToApprove } from '../../../shared/scripts.ts';
 
 export interface Notice {
   id: number;
@@ -48,6 +49,8 @@ export type OpenDialog =
   | { kind: 'close-tab'; tabId: string }
   /** Puts a copy of a document, or the unsaved text of a tab, in one of our projects. */
   | { kind: 'save-document'; documentId: string | null; tabId: string | null; then?: () => void }
+  /** Scripts from someone else that would run now. `run` starts it once they are allowed. */
+  | { kind: 'approve-scripts'; scripts: readonly ScriptToApprove[]; run: () => void }
   | { kind: 'share'; rootId: string }
   | { kind: 'import' }
   | { kind: 'export'; projectId: string; format?: ExportFormat }
