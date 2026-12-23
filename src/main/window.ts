@@ -46,10 +46,11 @@ export function createWindow(settings: SettingsService, isInBackground: boolean)
   });
   // Tests send their own clicks. Those of whoever uses the computer would disturb them.
   if (isInBackground) window.setIgnoreMouseEvents(true);
-  if (saved?.maximized) window.maximize();
+  // This would also show the window.
+  if (saved?.maximized && !isInBackground) window.maximize();
   window.once('ready-to-show', () => {
-    if (isInBackground) window.showInactive();
-    else window.show();
+    // Tests work with a window that nobody sees.
+    if (!isInBackground) window.show();
   });
 
   const saveState = () => {
