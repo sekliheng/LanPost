@@ -10,7 +10,7 @@ import { useDraft } from '../lib/useDraft.ts';
 import { getReady, inOrder, useReady } from '../stores/data.ts';
 import { Autocomplete } from './Autocomplete.tsx';
 import { MaskedInput } from './SecretField.tsx';
-import { Button, Checkbox, IconButton } from './ui.tsx';
+import { Button, Checkbox, IconButton, Note } from './ui.tsx';
 
 const cell = 'h-7 min-w-0 bg-transparent px-2 select-text focus-visible:bg-canvas';
 
@@ -117,8 +117,8 @@ function MadeByScripts({ ownerId }: { ownerId: string | null }) {
 /** Shown in a shared project before a value that looks secret is sent to others. */
 function SecretChoice({ onKeep, onShare }: { onKeep: () => void; onShare: () => void }) {
   return (
-    <div role="alert" className="flex flex-wrap items-center gap-2 px-2 pb-1 text-xs text-danger">
-      <span>This looks like a secret, and the project is shared.</span>
+    <div role="alert" className="flex flex-wrap items-center gap-2 px-2 pb-1 text-xs">
+      <Note tone="warning">This looks like a secret, and the project is shared.</Note>
       <Button className="h-6 px-2 text-xs" onClick={onKeep}>
         Keep it private
       </Button>
@@ -213,9 +213,9 @@ function VariableRow({
           className={`${cell} w-full`}
         />
         {isRepeated && (
-          <p className="px-2 pb-1 text-xs text-danger">
+          <Note tone="warning" className="px-2 pb-1 text-xs">
             This name is used twice. The last one counts.
-          </p>
+          </Note>
         )}
       </td>
       <td className="border-r border-line">
@@ -255,7 +255,7 @@ function VariableRow({
             <IconButton
               label={isSecret ? `Make ${label} not secret` : `Make ${label} secret`}
               aria-pressed={isSecret}
-              className={isSecret ? 'text-accent' : ''}
+              className={isSecret ? 'text-brand' : ''}
               onClick={toggleSecret}
             >
               {isSecret ? <Lock size={13} /> : <LockOpen size={13} />}
@@ -404,7 +404,7 @@ function NewVariable({
         <IconButton
           label="Make the new variable secret"
           aria-pressed={isSecret}
-          className={isSecret ? 'text-accent' : ''}
+          className={isSecret ? 'text-brand' : ''}
           onClick={() => setSecret(!isSecret)}
         >
           {isSecret ? <Lock size={13} /> : <LockOpen size={13} />}

@@ -9,6 +9,7 @@ import {
   useVariables,
   type VariableInfo,
 } from '../lib/variables.ts';
+import { Note } from './ui.tsx';
 
 interface Suggestion {
   text: string;
@@ -223,7 +224,7 @@ export function Autocomplete({
           sideOffset={2}
           onOpenAutoFocus={(event) => event.preventDefault()}
           onCloseAutoFocus={(event) => event.preventDefault()}
-          className="z-50 max-h-72 max-w-120 min-w-(--radix-popover-trigger-width) overflow-y-auto rounded-md border border-line bg-raised p-1 shadow-lg"
+          className="z-50 max-h-72 max-w-120 min-w-(--radix-popover-trigger-width) overflow-y-auto rounded-md border border-line bg-float p-1 shadow-lg"
         >
           {matches.map((suggestion, index) => (
             <div
@@ -234,7 +235,7 @@ export function Autocomplete({
               // Keeps the field focused, so blur does not close the list before the click.
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => choose(suggestion)}
-              className={`flex gap-4 rounded px-2 py-1 ${index === current ? 'bg-hover' : 'hover:bg-hover'}`}
+              className={`flex gap-4 rounded px-2 py-1 ${index === current ? 'bg-raised' : 'hover:bg-raised'}`}
             >
               <span className="shrink-0">{suggestion.text}</span>
               {suggestion.hint !== undefined && (
@@ -255,9 +256,13 @@ function VariableCard({ info, left, top }: { info: VariableInfo; left: number; t
     <div
       role="tooltip"
       style={{ left: Math.min(left, window.innerWidth - 340), top }}
-      className="pointer-events-none fixed z-50 max-w-80 rounded border border-line bg-raised px-2 py-1 text-xs shadow-md"
+      className="pointer-events-none fixed z-50 max-w-80 rounded border border-line bg-float px-2 py-1 text-xs shadow-md"
     >
-      <span className={info.isMissing ? 'text-danger' : 'text-muted'}>{info.source}</span>
+      {info.isMissing ? (
+        <Note>{info.source}</Note>
+      ) : (
+        <span className="text-muted">{info.source}</span>
+      )}
       {info.value !== '' && <span className="line-clamp-4 font-mono break-all">{info.value}</span>}
     </div>,
     document.body,

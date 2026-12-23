@@ -5,7 +5,7 @@ import { api, unwrap } from '../lib/api.ts';
 import { personName } from '../lib/sharing.ts';
 import { closeDialog } from '../stores/ui.ts';
 import { CodeEditor } from './CodeEditor.tsx';
-import { Button, Modal } from './ui.tsx';
+import { Button, inputStyle, Modal } from './ui.tsx';
 
 const DiffEditor = lazy(async () => ({
   default: (await import('./DiffEditor.tsx')).DiffEditor,
@@ -70,7 +70,7 @@ export function ApproveScriptsDialog({
             id="script-to-approve"
             value={index}
             onChange={(event) => setIndex(Number(event.target.value))}
-            className="h-7 min-w-0 flex-1 rounded border border-line bg-canvas px-2"
+            className={`${inputStyle} flex-1`}
           >
             {scripts.map((each, position) => (
               <option key={position} value={position}>

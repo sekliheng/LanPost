@@ -51,9 +51,9 @@ import {
   IconButton,
   inputStyle,
   Menu,
+  HttpStatus,
   methodColor,
   RightClickMenu,
-  statusColor,
   type MenuEntry,
 } from './ui.tsx';
 
@@ -335,8 +335,8 @@ function Row({ node, style, dragHandle }: NodeRendererProps<TreeItem>) {
       data-item-id={node.id}
       onClick={() => type !== 'request' && node.isInternal && node.toggle()}
       className={`group mx-1.5 flex h-6.5 items-center gap-1 rounded pr-1 ${
-        node.willReceiveDrop ? 'ring-1 ring-accent' : ''
-      } ${isOpenInTab ? 'bg-selected' : 'hover:bg-hover'} ${node.isFocused ? 'outline-1 -outline-offset-1 outline-accent' : ''}`}
+        node.willReceiveDrop ? 'ring-1 ring-brand' : ''
+      } ${isOpenInTab ? 'bg-selected font-medium' : 'hover:bg-raised'} ${node.isFocused ? 'outline-1 -outline-offset-1 outline-brand' : ''}`}
     >
       <span
         className="flex w-4 shrink-0 justify-center text-muted"
@@ -349,7 +349,7 @@ function Row({ node, style, dragHandle }: NodeRendererProps<TreeItem>) {
         {children && children.length > 0 && <Arrow size={13} />}
       </span>
       {type === 'group' && <Users size={14} className="shrink-0 text-muted" />}
-      {type === 'project' && <Library size={14} className="shrink-0 text-accent" />}
+      {type === 'project' && <Library size={14} className="shrink-0 text-muted" />}
       {type === 'folder' && <FolderIcon size={14} className="shrink-0 text-muted" />}
       {type === 'document' && <FileText size={14} className="shrink-0 text-muted" />}
       {type === 'request' && (
@@ -360,9 +360,7 @@ function Row({ node, style, dragHandle }: NodeRendererProps<TreeItem>) {
         </span>
       )}
       {type === 'example' && (
-        <span className={`shrink-0 text-[10px] font-bold ${statusColor(Number(badge))}`}>
-          {badge}
-        </span>
+        <HttpStatus status={Number(badge)} className="text-[10px] font-bold" />
       )}
       <span className={`min-w-0 flex-1 truncate ${type === 'project' ? 'font-medium' : ''}`}>
         {name}
@@ -438,7 +436,7 @@ function WorkspaceSwitcher() {
         <button
           type="button"
           aria-label={`Workspace: ${current.name}`}
-          className="flex h-7 w-full items-center gap-2 rounded px-2 text-left font-semibold hover:bg-hover"
+          className="flex h-7 w-full items-center gap-2 rounded px-2 text-left font-semibold hover:bg-raised"
         >
           <span className="min-w-0 flex-1 truncate">{current.name}</span>
           <ChevronsUpDown size={13} className="text-muted" />

@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, FileUp } from 'lucide-react';
+import { AlertCircle, Check, ChevronDown, ChevronRight, FileUp, Minus } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { formatBytes, formatDuration } from '../../../shared/format.ts';
 import {
@@ -18,7 +18,7 @@ import { useReady } from '../stores/data.ts';
 import { startRun, useRuns, type RunView } from '../stores/runs.ts';
 import { notify } from '../stores/ui.ts';
 import { LogLines, TestResults } from './TestResults.tsx';
-import { Button, Checkbox, inputStyle, Menu, methodColor, statusColor } from './ui.tsx';
+import { Button, Checkbox, HttpStatus, inputStyle, Menu, methodColor, Note } from './ui.tsx';
 
 const PAGE = 100;
 
@@ -104,10 +104,7 @@ export function RunnerPage({ tabId, itemId }: { tabId: string; itemId: string })
         <div className="mb-3 flex items-center gap-3">
           <h1 className="min-w-0 flex-1 truncate text-lg font-semibold">Run “{item.name}”</h1>
           {isRunning ? (
-            <Button
-              variant="danger"
-              onClick={() => attempt(() => unwrap(api.stopRun({ runId: run.runId })))}
-            >
+            <Button onClick={() => attempt(() => unwrap(api.stopRun({ runId: run.runId })))}>
               Stop
             </Button>
           ) : (
@@ -184,7 +181,7 @@ function NumberField({
         onChange={(event) => onChange(event.target.value)}
         className={`${inputStyle} w-28`}
       />
-      {problem && <span className="ml-2 text-xs text-danger">{problem}</span>}
+      {problem && <Note className="mt-1 text-xs">{problem}</Note>}
     </label>
   );
 }
@@ -211,7 +208,7 @@ function RequestChoice({
           return (
             <label
               key={row.id}
-              className="flex h-6 items-center gap-2 pr-2 hover:bg-hover"
+              className="flex h-6 items-center gap-2 pr-2 hover:bg-raised"
               style={{ paddingLeft: 8 + (row === all ? 0 : row.depth + 1) * 14 }}
             >
               <input
@@ -222,7 +219,7 @@ function RequestChoice({
                 checked={on > 0 && on === row.requestIds.length}
                 disabled={row.requestIds.length === 0}
                 onChange={() => onToggle(row, on < row.requestIds.length)}
-                className="size-3.5 shrink-0 accent-accent"
+                className="size-3.5 shrink-0"
               />
               {row.type === 'request' && (
                 <span className={`text-[10px] font-bold ${methodColor(row.method)}`}>
@@ -353,7 +350,7 @@ function Results({ run: { runId, state, total, results } }: { run: RunView }) {
         aria-label="Progress"
         value={results.length}
         max={total}
-        className="block h-1 w-full shrink-0 appearance-none [&::-webkit-progress-bar]:bg-line [&::-webkit-progress-value]:bg-accent"
+        className="block h-1 w-full shrink-0 appearance-none [&::-webkit-progress-bar]:bg-line [&::-webkit-progress-value]:bg-info"
       />
       <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-b border-line px-3 py-1.5">
         <p role="status" className="font-semibold">
@@ -363,9 +360,10 @@ function Results({ run: { runId, state, total, results } }: { run: RunView }) {
           {results.length} of {total} done
         </p>
         <p>
-          <span className="text-get">{tests.passed} tests passed</span>
+          <span className="text-success">{tests.passed} tests passed</span>
           {', '}
           <span className={tests.failed > 0 ? 'text-danger' : 'text-muted'}>
+            {tests.failed > 0 && <AlertCircle size={13} aria-hidden className="mr-1 inline" />}
             {tests.failed} failed
           </span>
           {tests.skipped > 0 && `, ${tests.skipped} skipped`}
@@ -431,14 +429,10 @@ function ResultRow({ result }: { result: RunResult }) {
         type="button"
         aria-expanded={isOpen}
         onClick={() => setOpen(!isOpen)}
-        className="flex min-h-7 w-full items-center gap-2 px-2 text-left hover:bg-hover"
+        className="flex min-h-7 w-full items-center gap-2 px-2 text-left hover:bg-raised"
       >
         <Arrow size={12} className="shrink-0 text-muted" />
-        <span
-          className={`w-12 shrink-0 font-medium ${skipped ? 'text-muted' : isFailed ? 'text-danger' : 'text-get'}`}
-        >
-          {skipped ? 'Skipped' : isFailed ? 'Failed' : 'Passed'}
-        </span>
+        <Outcome kind={skipped ? 'skipped' : isFailed ? 'failed' : 'passed'} />
         <span className="w-10 shrink-0 text-muted" title={`Iteration ${iteration}`}>
           #{iteration}
         </span>
@@ -452,11 +446,13 @@ function ResultRow({ result }: { result: RunResult }) {
             {tests.passed}/{count} tests
           </span>
         )}
-        <span
-          className={`shrink-0 text-xs ${status !== null ? statusColor(status) : skipped ? 'text-muted' : 'text-danger'}`}
-        >
-          {status ?? (skipped ? 'Not HTTP' : 'No response')}
-        </span>
+        {status !== null ? (
+          <HttpStatus status={status} className="text-xs" />
+        ) : skipped ? (
+          <span className="shrink-0 text-xs text-muted">Not HTTP</span>
+        ) : (
+          <Note className="shrink-0 text-xs">No response</Note>
+        )}
         <span className="w-16 shrink-0 text-right text-xs text-muted">
           {formatDuration(timeMs)}
         </span>
@@ -468,7 +464,7 @@ function ResultRow({ result }: { result: RunResult }) {
             {skipped !== null ? (
               <p className="text-muted">{skipped}</p>
             ) : error !== null ? (
-              <p className="text-danger">{error}</p>
+              <Note>{error}</Note>
             ) : (
               <p className="text-xs text-muted">
                 {status} {statusText}, {formatBytes(size ?? 0)}
@@ -485,5 +481,20 @@ function ResultRow({ result }: { result: RunResult }) {
         </div>
       )}
     </article>
+  );
+}
+
+const outcomes = {
+  passed: { Icon: Check, label: 'Passed', color: 'text-success' },
+  failed: { Icon: AlertCircle, label: 'Failed', color: 'text-danger' },
+  skipped: { Icon: Minus, label: 'Skipped', color: 'text-muted' },
+};
+
+function Outcome({ kind }: { kind: keyof typeof outcomes }) {
+  const { Icon, label, color } = outcomes[kind];
+  return (
+    <span className={`flex w-17 shrink-0 items-center gap-1 font-medium ${color}`}>
+      <Icon size={13} aria-hidden /> {label}
+    </span>
   );
 }

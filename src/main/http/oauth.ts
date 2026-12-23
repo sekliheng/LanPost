@@ -3,6 +3,7 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { z } from 'zod';
 import { APP_NAME } from '../../shared/app.ts';
+import { cssColors } from '../../shared/colors.ts';
 import type { OAuth2, OAuthStatus } from '../../shared/auth.ts';
 import { emptyRequest, newRow } from '../../shared/requests.ts';
 import { AppError } from '../services/errors.ts';
@@ -397,7 +398,7 @@ function listenOn(server: http.Server, redirect: URL): Promise<AddressInfo> {
 }
 
 const page = (message: string) =>
-  `<!doctype html><meta charset="utf-8"><title>${APP_NAME}</title><body style="font:16px system-ui;margin:4rem;text-align:center"><p>${message}</p>`;
+  `<!doctype html><meta charset="utf-8"><title>${APP_NAME}</title><style>${cssColors(['canvas', 'ink'])}body{font:16px system-ui;margin:4rem;text-align:center;color:var(--ink);background:var(--canvas)}</style><p>${message}</p>`;
 
 function waitForCode(
   server: http.Server,

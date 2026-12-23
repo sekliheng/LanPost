@@ -1,10 +1,10 @@
 import type { SubscriptionColor } from '../../../../shared/realtime/request.ts';
 
 const colors: Record<SubscriptionColor, string> = {
-  teal: 'bg-accent',
-  green: 'bg-get',
-  blue: 'bg-put',
-  amber: 'bg-post',
+  teal: 'bg-live',
+  green: 'bg-success',
+  blue: 'bg-info',
+  amber: 'bg-warning',
   purple: 'bg-patch',
   red: 'bg-danger',
 };

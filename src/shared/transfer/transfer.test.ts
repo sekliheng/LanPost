@@ -317,7 +317,7 @@ describe('a WebSocket request', () => {
 
   it('is in the HTML docs with its messages, except those with a secret', () => {
     const html = writeHtmlDocs(live());
-    expect(html).toContain('<b>WS</b>');
+    expect(html).toContain('>WS</b>');
     expect(html).toContain('chat.v1');
     expect(html).toContain('Message: Hello');
     expect(html).toContain('Message: Login');
@@ -375,7 +375,7 @@ describe('a Socket.IO request', () => {
 
   it('is in the HTML docs with its events and messages, but no secret', () => {
     const html = writeHtmlDocs(live());
-    for (const part of ['<b>IO</b>', '/chat', 'news', 'Message: join', 'Message: login']) {
+    for (const part of ['>IO</b>', '/chat', 'news', 'Message: join', 'Message: login']) {
       expect(html).toContain(part);
     }
     expect(html).not.toContain('hunter22');
@@ -431,7 +431,7 @@ describe('an MQTT request', () => {
   it('is in the HTML docs with its topics and messages, but no secret', () => {
     const html = writeHtmlDocs(live());
     for (const part of [
-      ...['<b>MQ</b>', 'Version 3.1.1', 'fixed-id', 'home/+/x', 'All &#60;rooms&#62;'],
+      ...['>MQ</b>', 'Version 3.1.1', 'fixed-id', 'home/+/x', 'All &#60;rooms&#62;'],
       ...['Message: on', 'home/on', 'QoS 1, retained', 'Last will', '30 seconds'],
     ]) {
       expect(html).toContain(part);

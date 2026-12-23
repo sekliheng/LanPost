@@ -7,7 +7,7 @@ import { getReady } from '../stores/data.ts';
 import { getTab, tabContent } from '../stores/tabs.ts';
 import { closeDialog } from '../stores/ui.ts';
 import { CodeEditor } from './CodeEditor.tsx';
-import { Button, Checkbox, inputStyle, Modal } from './ui.tsx';
+import { Button, Checkbox, inputStyle, Modal, Note } from './ui.tsx';
 
 /** Kept until the app closes, because most people use one language. */
 let lastTarget: CodeTarget = 'curl';
@@ -68,9 +68,9 @@ export function CodeDialog({ tabId }: { tabId: string }) {
           <CodeEditor label="Code" value={result.code} language={codeTargets[target].language} />
         )}
         {error && (
-          <p role="alert" className="p-4 text-danger">
+          <Note role="alert" className="p-4">
             {error}
-          </p>
+          </Note>
         )}
       </div>
       {result && result.notes.length > 0 && (

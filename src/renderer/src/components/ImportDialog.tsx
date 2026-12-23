@@ -9,7 +9,7 @@ import { hostOf, useIsShared } from '../lib/sharing.ts';
 import { activeWorkspace, inOrder, useReady } from '../stores/data.ts';
 import { closeDialog, useUi } from '../stores/ui.ts';
 import { ReportList } from './ReportList.tsx';
-import { Button, Checkbox, inputStyle, Modal } from './ui.tsx';
+import { Button, Checkbox, inputStyle, Modal, Note } from './ui.tsx';
 
 interface Done {
   title: string;
@@ -53,9 +53,9 @@ export function ImportDialog() {
     if (preview) void api.forgetImport({ importId: preview.importId });
   };
   const failure = error && (
-    <p role="alert" className="text-danger select-text wrap-anywhere">
+    <Note role="alert" className="select-text wrap-anywhere">
       {error}
-    </p>
+    </Note>
   );
 
   if (done) {
@@ -238,13 +238,15 @@ function PreviewStep({
           </div>
         )}
         {needsProject && (
-          <p role="alert">An environment belongs to a project. Create a project first.</p>
+          <Note tone="warning" role="alert">
+            An environment belongs to a project. Create a project first.
+          </Note>
         )}
         {isShared && (
-          <p role="alert" className="text-danger">
+          <Note tone="warning" role="alert">
             This project is shared. Everyone with access will see these values, except those of
             secret variables.
-          </p>
+          </Note>
         )}
         {hasScripts && (
           <label className="flex items-start gap-2">

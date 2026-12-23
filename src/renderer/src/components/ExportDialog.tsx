@@ -5,7 +5,7 @@ import { useReady } from '../stores/data.ts';
 import { closeDialog } from '../stores/ui.ts';
 import { ReportList } from './ReportList.tsx';
 import { SecretWarnings } from './SecretWarnings.tsx';
-import { Button, Checkbox, Modal } from './ui.tsx';
+import { Button, Checkbox, Modal, Note } from './ui.tsx';
 
 const formats: Record<ExportFormat, { label: string; note: string }> = {
   backup: {
@@ -79,7 +79,7 @@ export function ExportDialog({
                 name="export-format"
                 checked={format === name}
                 onChange={() => setFormat(name)}
-                className="mt-0.5 accent-accent"
+                className="mt-0.5"
               />
               <span>
                 <span className="font-medium">{formats[name].label}</span>
@@ -99,10 +99,10 @@ export function ExportDialog({
               Include passwords, tokens and secret variables
             </label>
             {withSecrets && (
-              <p role="alert" className="mt-2 text-danger">
+              <Note tone="warning" role="alert" className="mt-2">
                 The file will hold them as plain text, along with cookies in examples and values
                 that only this computer uses. Anyone who gets the file can use them.
-              </p>
+              </Note>
             )}
           </div>
         ) : (
@@ -116,9 +116,9 @@ export function ExportDialog({
           />
         )}
         {error && (
-          <p role="alert" className="text-danger wrap-anywhere">
+          <Note role="alert" className="wrap-anywhere">
             {error}
-          </p>
+          </Note>
         )}
       </div>
       <div className="mt-4 flex justify-end gap-2">

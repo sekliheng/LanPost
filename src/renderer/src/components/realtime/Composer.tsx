@@ -127,7 +127,7 @@ function SavedMessages({
     >
       <ul>
         {messages.map((message) => (
-          <li key={message.id} className="flex h-7 items-center gap-2 pr-2 pl-3 hover:bg-hover">
+          <li key={message.id} className="flex h-7 items-center gap-2 pr-2 pl-3 hover:bg-raised">
             <button
               type="button"
               title={`Edit “${message.name}”`}

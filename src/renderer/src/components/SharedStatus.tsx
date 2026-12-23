@@ -6,13 +6,13 @@ import { personName, useAccess, useHost } from '../lib/sharing.ts';
 import { useReady } from '../stores/data.ts';
 import { conflictsOf, isUnsaved } from '../stores/tabs.ts';
 import { usePeople } from './People.tsx';
-import { Button } from './ui.tsx';
+import { Button, Note } from './ui.tsx';
 
 const Line = ({ children, isUrgent = false }: { children: ReactNode; isUrgent?: boolean }) => (
   <div
     {...(isUrgent && { role: 'alert' })}
     className={`flex min-h-7 flex-wrap items-center gap-x-3 gap-y-1 px-3 pb-1.5 text-xs ${
-      isUrgent ? 'text-danger' : 'text-muted'
+      isUrgent ? '' : 'text-muted'
     }`}
   >
     {children}
@@ -44,10 +44,10 @@ export function SharedStatus({
     if (tab.recordId === null) return null;
     return (
       <Line isUrgent>
-        <span>
+        <Note tone="warning">
           This was deleted, or is no longer shared with you. Your edits are kept here until you
           close the tab.
-        </span>
+        </Note>
         <Small onClick={() => saveCopy(tab.id)}>Save a copy…</Small>
       </Line>
     );
@@ -57,10 +57,10 @@ export function SharedStatus({
     <>
       {conflicts.length > 0 && (
         <Line isUrgent>
-          <span>
+          <Note tone="warning">
             {personName(record.updatedBy, ready)} changed what you are changing here. Nothing is
             lost: compare both versions and choose.
-          </span>
+          </Note>
           <Small onClick={() => resolveConflicts(tab.id)}>Compare…</Small>
         </Line>
       )}

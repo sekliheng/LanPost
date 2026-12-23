@@ -1,8 +1,9 @@
-import { Check, Minus, X } from 'lucide-react';
+import { AlertCircle, AlertTriangle, Check, Minus, X } from 'lucide-react';
 import type { LogLine, ScriptReport } from '../../../shared/scripts.ts';
+import { Note } from './ui.tsx';
 
 const looks = {
-  passed: { Icon: Check, label: 'Passed', color: 'text-get' },
+  passed: { Icon: Check, label: 'Passed', color: 'text-success' },
   failed: { Icon: X, label: 'Failed', color: 'text-danger' },
   skipped: { Icon: Minus, label: 'Skipped', color: 'text-muted' },
 };
@@ -13,7 +14,7 @@ export function TestResults({ tests, errors }: Pick<ScriptReport, 'tests' | 'err
     <>
       {errors.map(({ source, message }, index) => (
         <div key={index} role="alert" className="border-b border-line px-3 py-2 select-text">
-          <p className="font-medium text-danger">{source} stopped with an error</p>
+          <Note className="font-medium">{source} stopped with an error</Note>
           <p className="font-mono text-xs break-words whitespace-pre-wrap">{message}</p>
         </div>
       ))}
@@ -46,7 +47,7 @@ const levelColor: Record<LogLine['level'], string> = {
   log: '',
   info: '',
   debug: 'text-muted',
-  warn: 'text-post',
+  warn: 'text-warning',
   error: 'text-danger',
 };
 
@@ -56,6 +57,8 @@ export const LogLines = ({ lines }: { lines: readonly LogLine[] }) =>
       key={index}
       className={`font-mono text-xs break-words whitespace-pre-wrap ${levelColor[level]}`}
     >
+      {level === 'error' && <AlertCircle size={12} aria-label="Error" className="mr-1 inline" />}
+      {level === 'warn' && <AlertTriangle size={12} aria-label="Warning" className="mr-1 inline" />}
       {text}
     </p>
   ));

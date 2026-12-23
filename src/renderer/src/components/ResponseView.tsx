@@ -14,7 +14,7 @@ import type { ResponseState } from '../stores/tabs.ts';
 import { useUi } from '../stores/ui.ts';
 import { CodeEditor, type EditorHandle } from './CodeEditor.tsx';
 import { TestResults } from './TestResults.tsx';
-import { Button, Menu, statusColor, tabStyle, Tooltip } from './ui.tsx';
+import { Button, HttpStatus, Menu, tabStyle, Tooltip } from './ui.tsx';
 
 export function ResponsePane({
   tabId,
@@ -135,9 +135,11 @@ function Received({
       isPartial={isPartial}
       summary={
         <>
-          <span className={`font-semibold ${statusColor(status)}`} aria-label="Status">
-            {status} {statusText}
-          </span>
+          <HttpStatus
+            {...{ status, text: statusText }}
+            className="font-semibold"
+            aria-label="Status"
+          />
           <TimingButton result={result} />
           <Tooltip label={sizeHelp}>
             <span>{formatBytes(bodySize)}</span>
@@ -196,14 +198,30 @@ export function ResponseTabs({
             Cookies{cookies.length > 0 ? ` (${cookies.length})` : ''}
           </Tabs.Trigger>
           {report && (
-            <Tabs.Trigger value="tests" className={tabStyle}>
+            <Tabs.Trigger
+              value="tests"
+              className={tabStyle}
+              aria-label={
+                tests.failed > 0
+                  ? `Tests (${tests.passed}/${testCount}), ${tests.failed} failed`
+                  : undefined
+              }
+            >
               Tests
               {testCount > 0 && (
-                <span className={tests.failed > 0 ? 'text-danger' : 'text-get'}>
+                <span className={tests.failed > 0 ? 'text-danger' : 'text-success'}>
+                  {tests.failed > 0 && (
+                    <AlertCircle size={12} aria-hidden className="ml-1 inline" />
+                  )}
                   {` (${tests.passed}/${testCount})`}
                 </span>
               )}
-              {isBroken && tests.failed === 0 && <span className="text-danger"> (error)</span>}
+              {isBroken && tests.failed === 0 && (
+                <span className="text-danger">
+                  <AlertCircle size={12} aria-hidden className="mx-1 inline" />
+                  (error)
+                </span>
+              )}
             </Tabs.Trigger>
           )}
         </Tabs.List>
@@ -392,7 +410,7 @@ function HtmlPreview({ html }: { html: string }) {
         title="Preview of the response"
         sandbox=""
         srcDoc={html}
-        className="min-h-0 flex-1 bg-white"
+        className="min-h-0 flex-1 bg-paper"
       />
       <p className="shrink-0 border-t border-line px-3 py-1 text-xs text-muted">
         Scripts, images and styles from other addresses are blocked in the preview.
@@ -444,7 +462,7 @@ function TimingButton({ result }: { result: SendResult }) {
   const { timing, exchanges } = result;
   return (
     <Popover.Root>
-      <Popover.Trigger className="rounded px-1 underline decoration-dotted underline-offset-2 hover:bg-hover">
+      <Popover.Trigger className="rounded px-1 underline decoration-dotted underline-offset-2 hover:bg-raised">
         {formatDuration(timing.total)}
       </Popover.Trigger>
       <Popover.Portal>
@@ -452,7 +470,7 @@ function TimingButton({ result }: { result: SendResult }) {
           align="end"
           sideOffset={4}
           aria-label="Timing"
-          className="z-50 max-h-80 w-80 overflow-y-auto rounded-md border border-line bg-raised p-3 text-xs shadow-lg"
+          className="z-50 max-h-80 w-80 overflow-y-auto rounded-md border border-line bg-float p-3 text-xs shadow-lg"
         >
           {exchanges.map((exchange, index) => (
             <TimingSteps key={index} exchange={exchange} isOnly={exchanges.length === 1} />
@@ -482,9 +500,9 @@ function TimingSteps({ exchange, isOnly }: { exchange: Exchange; isOnly: boolean
         return (
           <div key={key} className="grid grid-cols-[7.5rem_1fr_4rem] items-center gap-2 py-0.5">
             <span className="text-muted">{label}</span>
-            <span className="h-1.5 rounded bg-hover">
+            <span className="h-1.5 rounded bg-raised">
               <span
-                className="block h-full rounded bg-accent"
+                className="block h-full rounded bg-info"
                 style={{ width: `${Math.min(100, (time / Math.max(timing.total, 0.01)) * 100)}%` }}
               />
             </span>

@@ -4,6 +4,7 @@ import type { FoundSecret } from '../../../shared/ipc.ts';
 import { openRecord } from '../lib/actions.ts';
 import { api, messageOf, unwrap } from '../lib/api.ts';
 import { closeDialog } from '../stores/ui.ts';
+import { Note } from './ui.tsx';
 
 /** Lists what looks like a secret in a project or document, before it goes to someone else. */
 export function SecretWarnings({
@@ -29,18 +30,18 @@ export function SecretWarnings({
   }, [rootId]);
   if (error) {
     return (
-      <p role="alert" className="text-danger">
+      <Note role="alert">
         This {what} could not be checked for secrets. {error}
-      </p>
+      </Note>
     );
   }
   if (found.length === 0) return null;
   return (
     <section
       aria-label="Possible secrets"
-      className="rounded border border-danger/50 p-3 select-text"
+      className="rounded border border-warning p-3 select-text"
     >
-      <h3 className="flex items-center gap-1.5 font-semibold text-danger">
+      <h3 className="flex items-center gap-1.5 font-semibold text-warning">
         <AlertTriangle size={14} /> These places look like they hold a secret
       </h3>
       <p className="mt-1">{advice}</p>

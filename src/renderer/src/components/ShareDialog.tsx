@@ -1,3 +1,4 @@
+import { CircleStop } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { Invite, Role } from '../../../shared/lan.ts';
 import { attempt, copyText, openPage, updateSettings } from '../lib/actions.ts';
@@ -93,7 +94,7 @@ export function ShareDialog({ rootId }: { rootId: string }) {
             variant="danger"
             onClick={() => attempt(() => unwrap(api.stopSharing({ rootId })))}
           >
-            Stop sharing
+            <CircleStop size={14} aria-hidden /> Stop sharing
           </Button>
         )}
         <span className="flex-1" />

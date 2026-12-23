@@ -5,7 +5,7 @@ import type { HeaderList } from '../../../shared/records.ts';
 import { clearConsole, useConsole, type ScriptEntry, type SentEntry } from '../stores/console.ts';
 import { LogLines } from './TestResults.tsx';
 import { useUi } from '../stores/ui.ts';
-import { Button, IconButton, statusColor } from './ui.tsx';
+import { Button, HttpStatus, IconButton, Note } from './ui.tsx';
 
 const timeFormat = new Intl.DateTimeFormat(undefined, { timeStyle: 'medium' });
 
@@ -71,18 +71,18 @@ function Entry({ entry: { sentAt, exchange, failure } }: { entry: SentEntry }) {
         type="button"
         aria-expanded={isOpen}
         onClick={() => setOpen(!isOpen)}
-        className="flex min-h-7 w-full items-center gap-2 px-2 text-left hover:bg-hover"
+        className="flex min-h-7 w-full items-center gap-2 px-2 text-left hover:bg-raised"
       >
         <Arrow size={12} className="shrink-0 text-muted" />
         <span className="text-muted">{timeFormat.format(sentAt)}</span>
         <span className="font-semibold">{method}</span>
         <span className="min-w-0 flex-1 truncate">{url}</span>
-        <span className={status ? statusColor(status) : 'text-danger'}>{status ?? 'Failed'}</span>
+        {status ? <HttpStatus status={status} /> : <Note>Failed</Note>}
         <span className="text-muted">{formatDuration(timing.total)}</span>
       </button>
       {isOpen && (
         <div className="space-y-3 px-7 pb-3">
-          {failure && <p className="text-danger">{failure.title}</p>}
+          {failure && <Note>{failure.title}</Note>}
           {via && <p className="text-muted">Through the proxy {via}</p>}
           <Block title="Request headers" headers={exchange.requestHeaders} />
           {exchange.requestBody && (
@@ -108,7 +108,7 @@ function Block({ title, headers }: { title: string; headers: HeaderList }) {
       <h3 className="mb-0.5 text-muted">{title}</h3>
       {headers.map(([name, value], index) => (
         <p key={index} className="break-all">
-          <span className="text-accent">{name}:</span> {value}
+          <span className="text-muted">{name}:</span> {value}
         </p>
       ))}
     </div>

@@ -10,11 +10,27 @@ const initials = (name: string) => {
   return (first + last).toUpperCase();
 };
 
-function Avatar({ name, isSmall = false }: { name: string; isSmall?: boolean }) {
+const looks = ['bg-info', 'bg-live', 'bg-patch', 'bg-warning', 'bg-success'];
+const order = new Map<string, number>();
+
+/** Never the red of the brand. People differ until there are more than colors. */
+function lookOf(deviceId: string): string {
+  const place = order.get(deviceId) ?? order.size;
+  order.set(deviceId, place);
+  return looks[place % looks.length] ?? '';
+}
+
+function Avatar({
+  person: { deviceId, name },
+  isSmall = false,
+}: {
+  person: Pick<Person, 'deviceId' | 'name'>;
+  isSmall?: boolean;
+}) {
   return (
     <span
       aria-hidden
-      className={`flex shrink-0 items-center justify-center rounded-full bg-accent font-semibold text-accent-ink ${
+      className={`flex shrink-0 items-center justify-center rounded-full font-semibold text-canvas ${lookOf(deviceId)} ${
         isSmall ? 'size-4 text-[8px]' : 'size-5.5 text-[10px]'
       }`}
     >
@@ -65,7 +81,7 @@ export function OnlinePeople({ rootIds }: { rootIds: readonly (string | null)[] 
         <li key={person.deviceId}>
           <Tooltip label={describe(person)}>
             <button type="button" aria-label={describe(person)} className="block rounded-full">
-              <Avatar name={person.name} />
+              <Avatar person={person} />
             </button>
           </Tooltip>
         </li>
@@ -103,9 +119,9 @@ export function Viewers({ itemId }: { itemId: string }) {
   return (
     <span className="flex shrink-0 items-center gap-0.5" title={text}>
       <span className="sr-only">, {text}</span>
-      {editing && <Pencil size={11} aria-hidden className="text-accent" />}
-      {people.slice(0, 3).map(({ deviceId, name }) => (
-        <Avatar key={deviceId} name={name} isSmall />
+      {editing && <Pencil size={11} aria-hidden className="text-muted" />}
+      {people.slice(0, 3).map((person) => (
+        <Avatar key={person.deviceId} person={person} isSmall />
       ))}
     </span>
   );

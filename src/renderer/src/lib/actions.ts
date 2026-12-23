@@ -359,7 +359,8 @@ export function leaveRoot(rootId: string): void {
     title: `Leave “${nameOfRoot(rootId)}”?`,
     message:
       'It is removed from this computer. Its owner has to share it again to bring it back. Edits you have not saved stay open.',
-    confirm: 'Leave',
+    confirm: getReady().projects.has(rootId) ? 'Leave project' : 'Leave document',
+    isDeletion: true,
     run: () => attempt(() => unwrap(api.leaveRoot({ rootId }))),
   });
 }
@@ -423,7 +424,6 @@ export const openLinkFromDocument = (url: string) =>
     title: 'Open this link in your browser?',
     message: url,
     confirm: 'Open link',
-    isSafe: true,
     run: () => attempt(() => unwrap(api.openLink({ url }))),
   });
 

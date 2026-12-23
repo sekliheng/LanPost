@@ -5,6 +5,7 @@ import { api, messageOf, unwrap } from '../lib/api.ts';
 import { dayName, timeFormat } from '../lib/dates.ts';
 import { nameOfRoot, personName, useHost } from '../lib/sharing.ts';
 import { useReady } from '../stores/data.ts';
+import { Note } from './ui.tsx';
 
 const RELOAD_MS = 300;
 
@@ -42,9 +43,9 @@ export function ActivityPage({ rootId }: { rootId: string }) {
       <h1 className="truncate text-lg font-semibold">Activity in “{name}”</h1>
       <p className="mb-5 text-muted">Who changed what, and when. Values are not kept here.</p>
       {error && (
-        <p role="alert" className="mb-4 text-danger">
+        <Note role="alert" className="mb-4">
           {error}
-        </p>
+        </Note>
       )}
       {!entries && !error && <p className="text-muted">Loading…</p>}
       {entries?.length === 0 && <p className="text-muted">Nothing has changed yet.</p>}

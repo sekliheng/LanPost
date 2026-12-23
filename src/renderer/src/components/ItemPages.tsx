@@ -1,3 +1,4 @@
+import { Check } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { hasSecretInScript } from '../../../shared/findSecrets.ts';
 import { fieldLabel } from '../../../shared/merge.ts';
@@ -13,7 +14,7 @@ import { getReady, useReady } from '../stores/data.ts';
 import { AuthEditor } from './AuthEditor.tsx';
 import { Markdown } from './Markdown.tsx';
 import { ScriptsEditor } from './ScriptsEditor.tsx';
-import { Button } from './ui.tsx';
+import { Button, Note } from './ui.tsx';
 import { VariablesTable } from './VariablesTable.tsx';
 
 const Gone = ({ what }: { what: string }) => (
@@ -182,7 +183,7 @@ function SavedScripts({
         They run for every request in this {item.type}. Scripts of the project come first, then
         those of folders, then those of the request.
       </p>
-      <div className="flex h-72 flex-col rounded border border-line">
+      <div className="flex h-72 flex-col rounded border border-field">
         <ScriptsEditor
           memoryKey={`${item.id}:script`}
           scripts={{ preRequestScript: before.value, testScript: after.value }}
@@ -195,11 +196,11 @@ function SavedScripts({
         />
       </div>
       {held.length > 0 && (
-        <div role="alert" className="mt-2 flex flex-wrap items-center gap-2 text-danger">
-          <span>
+        <div role="alert" className="mt-2 flex flex-wrap items-center gap-2">
+          <Note tone="warning">
             Not saved yet: this looks like it holds a secret, and the project is shared. Use a
             secret variable instead.
-          </span>
+          </Note>
           <Button onClick={() => held.forEach(({ share }) => share())}>Share anyway</Button>
         </div>
       )}
@@ -275,7 +276,9 @@ export function EnvironmentPage({ id }: { id: string }) {
         help={`Environment of “${project.name}”. Its variables come before those of the project.`}
         action={
           chosen === id ? (
-            <span className="flex h-7 items-center text-accent">In use</span>
+            <span className="flex h-7 items-center gap-1.5">
+              <Check size={14} aria-hidden className="text-success" /> In use
+            </span>
           ) : (
             <Button onClick={() => chooseEnvironment(project.id, id)}>Use this environment</Button>
           )

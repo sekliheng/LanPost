@@ -36,7 +36,7 @@ const commands: [Command, string][] = [
 ];
 
 const itemStyle =
-  'flex h-8 items-center gap-2 rounded px-2 data-[selected=true]:bg-hover cursor-default';
+  'flex h-8 items-center gap-2 rounded px-2 data-[selected=true]:bg-raised cursor-default';
 const groupStyle =
   '**:[[cmdk-group-heading]]:px-2 **:[[cmdk-group-heading]]:py-1.5 **:[[cmdk-group-heading]]:text-xs **:[[cmdk-group-heading]]:text-muted';
 
@@ -74,8 +74,8 @@ export function CommandPalette() {
       open
       onOpenChange={(open) => !open && closeDialog()}
       label="Command palette"
-      overlayClassName="fixed inset-0 z-40 bg-black/40"
-      contentClassName="fixed top-[15%] left-1/2 z-50 w-140 -translate-x-1/2 overflow-hidden rounded-lg border border-line bg-raised shadow-xl"
+      overlayClassName="fixed inset-0 z-40 bg-shade"
+      contentClassName="fixed top-[15%] left-1/2 z-50 w-140 -translate-x-1/2 overflow-hidden rounded-lg border border-line bg-float shadow-xl"
     >
       <Palette.Input
         value={search}
@@ -207,8 +207,8 @@ export function RequestPicker({
       shouldFilter={false}
       onOpenChange={(open) => !open && closeDialog()}
       label="Link to request"
-      overlayClassName="fixed inset-0 z-40 bg-black/40"
-      contentClassName="fixed top-[15%] left-1/2 z-50 w-140 -translate-x-1/2 overflow-hidden rounded-lg border border-line bg-raised shadow-xl"
+      overlayClassName="fixed inset-0 z-40 bg-shade"
+      contentClassName="fixed top-[15%] left-1/2 z-50 w-140 -translate-x-1/2 overflow-hidden rounded-lg border border-line bg-float shadow-xl"
     >
       <Palette.Input
         value={search}

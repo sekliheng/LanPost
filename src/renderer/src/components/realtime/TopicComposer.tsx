@@ -16,7 +16,7 @@ import { useTabMemory } from '../../lib/useTabMemory.ts';
 import { compose } from '../../stores/connections.ts';
 import { Autocomplete } from '../Autocomplete.tsx';
 import { NumberSetting } from '../RequestEditor.tsx';
-import { Button, IconButton, inputStyle } from '../ui.tsx';
+import { Button, IconButton, inputStyle, Note } from '../ui.tsx';
 import { PayloadEditor, PayloadFormat } from './PayloadEditor.tsx';
 
 /** The topic, how to deliver the message, and the message itself. */
@@ -63,9 +63,9 @@ export function TopicComposer({
         {actions}
       </div>
       {problem && (
-        <p role="status" className="shrink-0 px-3 pb-1 text-xs text-danger">
+        <Note role="status" className="shrink-0 px-3 pb-1 text-xs">
           {problem}
-        </p>
+        </Note>
       )}
       <div className="flex min-h-8 shrink-0 flex-wrap items-center gap-1 px-2 pb-1">
         {hasProperties && (

@@ -4,7 +4,7 @@ import { topicProblem } from '../../../../shared/realtime/topics.ts';
 import { variablePattern } from '../../../../shared/variables.ts';
 import { Autocomplete } from '../Autocomplete.tsx';
 import { Toggle } from '../RequestEditor.tsx';
-import { inputStyle } from '../ui.tsx';
+import { inputStyle, Note } from '../ui.tsx';
 import { PayloadEditor, PayloadFormat } from './PayloadEditor.tsx';
 import { QosAndRetain } from './TopicComposer.tsx';
 
@@ -53,9 +53,9 @@ export function WillEditor({ will, onChange }: { will: Will; onChange: (will: Wi
             />
           </div>
           {problem && (
-            <p role="status" className="px-3 pb-1 text-xs text-danger">
+            <Note role="status" className="px-3 pb-1 text-xs">
               {problem}
-            </p>
+            </Note>
           )}
           <PayloadEditor label="Last will" payload={payload} onChange={setPayload} />
         </>

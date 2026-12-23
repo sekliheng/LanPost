@@ -11,7 +11,7 @@ import { variablePattern } from '../../../../shared/variables.ts';
 import { applySubscriptions, editSubscriptions } from '../../lib/actions.ts';
 import { useConnections } from '../../stores/connections.ts';
 import { Autocomplete } from '../Autocomplete.tsx';
-import { Button, IconButton, inputStyle } from '../ui.tsx';
+import { Button, IconButton, inputStyle, Note } from '../ui.tsx';
 import { Swatch } from './Swatch.tsx';
 
 type Subscription = ListenerOf<'mqtt'>;
@@ -174,16 +174,13 @@ function SubscriptionRow({
           <X size={13} />
         </IconButton>
       </div>
-      <p
-        id={`${id}-state`}
-        role="status"
-        className={`ml-8 text-xs ${problem ? 'text-danger' : 'text-muted'} empty:hidden`}
-      >
-        {problem ??
-          (isGranted
-            ? `Subscribed with QoS ${state.qos}${state.qos !== null && state.qos < qos ? ', the most that the broker allows' : ''}`
-            : '')}
-      </p>
+      <div id={`${id}-state`} role="status" className="ml-8 text-xs text-muted empty:hidden">
+        {problem ? (
+          <Note>{problem}</Note>
+        ) : isGranted ? (
+          `Subscribed with QoS ${state.qos}${state.qos !== null && state.qos < qos ? ', the most that the broker allows' : ''}`
+        ) : null}
+      </div>
     </li>
   );
 }

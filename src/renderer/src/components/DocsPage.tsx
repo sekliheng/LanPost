@@ -3,7 +3,7 @@ import { openLinkFromDocument } from '../lib/actions.ts';
 import { api, messageOf, unwrap } from '../lib/api.ts';
 import { useReady } from '../stores/data.ts';
 import { openDialog } from '../stores/ui.ts';
-import { Button } from './ui.tsx';
+import { Button, Note } from './ui.tsx';
 
 const RELOAD_MS = 500;
 
@@ -49,9 +49,9 @@ export function DocsPage({ projectId }: { projectId: string }) {
         </Button>
       </div>
       {error && (
-        <p role="alert" className="p-6 text-danger">
+        <Note role="alert" className="p-6">
           {error}
-        </p>
+        </Note>
       )}
       {html === undefined && !error && <p className="p-6 text-muted">Loading…</p>}
       {html !== undefined && <DocsFrame title={`API docs of ${name}`} html={html} />}

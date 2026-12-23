@@ -3,7 +3,7 @@ import type { FileRef } from '../../../shared/requests.ts';
 import { attempt } from '../lib/actions.ts';
 import { api, unwrap } from '../lib/api.ts';
 import { useItemAccess } from '../lib/sharing.ts';
-import { Button } from './ui.tsx';
+import { Button, Note } from './ui.tsx';
 
 /** Shows a chosen file by name. Only main knows where it is. */
 export function FileField({
@@ -59,7 +59,9 @@ export function FileField({
         <span className="min-w-0 truncate text-xs text-muted">using {ownName} here</span>
       )}
       {file && !isKnown && (
-        <span className="shrink-0 text-xs text-danger">Not found on this computer</span>
+        <Note tone="warning" className="shrink-0 text-xs">
+          Not found on this computer
+        </Note>
       )}
       {file && (
         <Button variant="quiet" className="ml-auto h-6 px-2 text-xs" onClick={() => onChange(null)}>

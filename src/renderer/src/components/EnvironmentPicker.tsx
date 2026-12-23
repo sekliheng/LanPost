@@ -77,7 +77,7 @@ export function EnvironmentPicker() {
         type="button"
         aria-label={`Environment: ${label}`}
         title={project ? `Environment of “${project.name}”` : 'Variables for this request'}
-        className="flex h-full max-w-48 shrink-0 items-center gap-1.5 border-l border-line px-3 hover:bg-hover"
+        className="flex h-full max-w-48 shrink-0 items-center gap-1.5 border-l border-line px-3 hover:bg-raised"
       >
         <span className={`truncate ${chosen ? '' : 'text-muted'}`}>{label}</span>
         <ChevronDown size={13} className="shrink-0 text-muted" />

@@ -6,7 +6,7 @@ import { activeWorkspace, inOrder, useReady } from '../stores/data.ts';
 import { useUi } from '../stores/ui.ts';
 import { RoleSelect } from './RoleSelect.tsx';
 import { Logo } from './Logo.tsx';
-import { Button, Checkbox, inputStyle, Modal } from './ui.tsx';
+import { Button, Checkbox, inputStyle, Modal, Note } from './ui.tsx';
 
 /** What the state of the network asks of the user. */
 export function LanDialogs() {
@@ -71,9 +71,9 @@ function NameDialog({ suggestion }: { suggestion: string }) {
           className={`${inputStyle} h-8 w-full`}
         />
         {error && (
-          <p role="alert" className="mt-1.5 text-danger">
+          <Note role="alert" className="mt-1.5">
             {error}
-          </p>
+          </Note>
         )}
         <div className="mt-4 flex justify-end">
           <Button type="submit" variant="primary">
@@ -106,7 +106,7 @@ function JoinRequest({ request }: { request: LanState['requests'][number] }) {
     <section
       role="alert"
       aria-label={`${request.name} wants to join`}
-      className="w-100 rounded-lg border border-accent bg-raised p-4 shadow-xl"
+      className="w-100 rounded-lg border border-field bg-float p-4 shadow-xl"
     >
       <h2 className="font-semibold">{request.name} wants to join you</h2>
       <p className="mt-1 mb-2 text-xs text-muted">

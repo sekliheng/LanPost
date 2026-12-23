@@ -59,7 +59,7 @@ export function AuthPayloadField({
         of it is encrypted on this computer, and other people only get its structure.
       </p>
       {text !== undefined ? (
-        <div className="h-36 border border-line">
+        <div className="h-36 border border-field">
           <CodeEditor
             label="Auth payload"
             language="json"

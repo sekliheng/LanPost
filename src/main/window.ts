@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { app, BrowserWindow, nativeTheme, screen } from 'electron';
 import { APP_NAME, UI_ORIGIN } from '../shared/app.ts';
+import { colors } from '../shared/colors.ts';
 import { devServerUrl } from './security.ts';
 import type { SettingsService, WindowState } from './services/settings.ts';
 
@@ -16,6 +17,9 @@ function isReachable(state: WindowState): boolean {
   });
 }
 
+/** Shown until the page is there, so that no other theme flashes up. */
+const background = () => colors[nativeTheme.shouldUseDarkColors ? 'dark' : 'light'].canvas;
+
 export function createWindow(settings: SettingsService, isInBackground: boolean): BrowserWindow {
   const saved = settings.getWindowState();
   const size = saved ? { width: saved.width, height: saved.height } : DEFAULT_SIZE;
@@ -28,7 +32,7 @@ export function createWindow(settings: SettingsService, isInBackground: boolean)
     minHeight: MIN_SIZE.height,
     title: APP_NAME,
     show: false,
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#15191c' : '#ffffff',
+    backgroundColor: background(),
     ...(process.platform === 'linux' &&
       app.isPackaged && { icon: join(process.resourcesPath, 'icon.png') }),
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
@@ -52,6 +56,11 @@ export function createWindow(settings: SettingsService, isInBackground: boolean)
     // Tests work with a window that nobody sees.
     if (!isInBackground) window.show();
   });
+
+  // Seen for a moment while the window grows.
+  const recolor = () => window.setBackgroundColor(background());
+  nativeTheme.on('updated', recolor);
+  window.once('closed', () => nativeTheme.off('updated', recolor));
 
   const saveState = () => {
     if (window.isDestroyed()) return;

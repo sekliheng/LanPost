@@ -9,7 +9,7 @@ import { activeWorkspace, getReady, useReady } from '../stores/data.ts';
 import { notify, openDialog } from '../stores/ui.ts';
 import { Fingerprint } from './LanDialogs.tsx';
 import { SavedField, Section } from './SettingsPage.tsx';
-import { Button, Checkbox, inputStyle } from './ui.tsx';
+import { Button, Checkbox, inputStyle, Note } from './ui.tsx';
 
 export function NetworkPage() {
   const lan = useReady((s) => s.lan);
@@ -50,7 +50,7 @@ export function NetworkPage() {
           (addresses.length > 0
             ? `On, at ${addresses.map((address) => `${address}:${port}`).join(' and ')}`
             : 'On, but this computer is not connected to a local network.')}
-        {status === 'error' && <span className="text-danger">{error}</span>}
+        {status === 'error' && <Note>{error}</Note>}
       </div>
       {lan.isIdentityLost && <LostIdentity />}
       {lan.isNetworkBlocked && <Blocked />}
@@ -100,9 +100,9 @@ function PortField() {
         }}
       />
       {actual !== null && actual !== wanted && (
-        <p className="mt-1 text-xs text-danger">
+        <Note tone="warning" className="mt-1 text-xs">
           {wanted} is in use, so {actual} is used.
-        </p>
+        </Note>
       )}
     </div>
   );
@@ -119,18 +119,18 @@ const resetIdentity = () =>
   });
 
 const LostIdentity = () => (
-  <div role="alert" className="mb-6 rounded border border-danger/50 p-3">
-    <p className="mb-2">
+  <div role="alert" className="mb-6 rounded border border-warning p-3">
+    <Note tone="warning" className="mb-2">
       If unlocking your system’s secure storage and restarting {APP_NAME} does not help, create a
       new identity. People you have paired with then have to pair again.
-    </p>
+    </Note>
     <Button onClick={resetIdentity}>Create new identity…</Button>
   </div>
 );
 
 const Blocked = () => (
-  <div role="alert" className="mb-6 flex gap-2 rounded border border-danger/50 p-3">
-    <AlertTriangle size={15} className="mt-0.5 shrink-0 text-danger" />
+  <div role="alert" className="mb-6 flex gap-2 rounded border border-warning p-3">
+    <AlertTriangle size={15} className="mt-0.5 shrink-0 text-warning" />
     <p>
       macOS does not let {APP_NAME} reach the local network. Open System Settings, then Privacy &
       Security, then Local Network, and turn on {APP_NAME}. Then turn sharing off and on here.
@@ -145,8 +145,8 @@ const firewallHelp: Record<Exclude<FirewallStatus, 'ok' | 'unknown'>, string> = 
 };
 
 const FirewallHelp = ({ status }: { status: keyof typeof firewallHelp }) => (
-  <div role="alert" className="mb-6 flex gap-2 rounded border border-danger/50 p-3">
-    <AlertTriangle size={15} className="mt-0.5 shrink-0 text-danger" />
+  <div role="alert" className="mb-6 flex gap-2 rounded border border-warning p-3">
+    <AlertTriangle size={15} className="mt-0.5 shrink-0 text-warning" />
     <div>
       <p className="mb-2">{firewallHelp[status]} You can still join others.</p>
       <Button onClick={() => attempt(() => unwrap(api.checkFirewall()))}>Check again</Button>
@@ -318,7 +318,8 @@ function PeerItem({ peer }: { peer: LanPeer }) {
       kind: 'confirm',
       title: `Remove ${peer.name}?`,
       message: `${peer.name} loses access to what you share at once, and what they share with you is removed from this computer. To share again, you have to pair again.`,
-      confirm: 'Remove',
+      confirm: `Remove ${peer.name}`,
+      isDeletion: true,
       run: () => attempt(() => unwrap(api.forgetPeer({ peerId: peer.id }))),
     });
   return (
@@ -345,13 +346,12 @@ function PeerItem({ peer }: { peer: LanPeer }) {
           Remove
         </Button>
       </div>
-      {link?.message && (
-        <p
-          className={`mt-2 text-xs select-text ${link.status === 'blocked' ? 'text-danger' : 'text-muted'}`}
-        >
-          {link.message}
-        </p>
-      )}
+      {link?.message &&
+        (link.status === 'blocked' ? (
+          <Note className="mt-2 text-xs select-text">{link.message}</Note>
+        ) : (
+          <p className="mt-2 text-xs text-muted select-text">{link.message}</p>
+        ))}
       <details className="mt-1 text-xs">
         <summary className="w-max text-muted">Fingerprint</summary>
         <Fingerprint label={`Fingerprint of ${peer.name}`} value={peer.fingerprint} />

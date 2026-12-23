@@ -107,7 +107,7 @@ function EnvironmentItem({
   return (
     <RightClickMenu entries={entries}>
       <Item
-        icon={isChosen ? <Check size={14} className="text-accent" /> : null}
+        icon={isChosen ? <Check size={14} className="text-brand" /> : null}
         name={name}
         note={isChosen ? 'in use' : undefined}
         isActive={isActive}
@@ -147,7 +147,7 @@ function Item({
   return (
     <li
       {...props}
-      className={`group flex h-7 items-center rounded pr-1 ${isActive ? 'bg-selected' : 'hover:bg-hover'}`}
+      className={`group flex h-7 items-center rounded pr-1 ${isActive ? 'bg-selected' : 'hover:bg-raised'}`}
     >
       <button
         type="button"

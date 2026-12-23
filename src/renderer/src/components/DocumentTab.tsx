@@ -63,7 +63,7 @@ export function DocumentTab({ tab }: { tab: Tab }) {
                 type="button"
                 aria-pressed={view === id}
                 onClick={() => setView(id)}
-                className={`h-7.5 px-2.5 ${view === id ? 'bg-selected' : 'text-muted hover:bg-hover'}`}
+                className={`h-7.5 px-2.5 ${view === id ? 'bg-selected' : 'text-muted hover:bg-raised'}`}
               >
                 {label}
               </button>

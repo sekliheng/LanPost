@@ -4,7 +4,7 @@ import { runCommand } from '../lib/actions.ts';
 import { activeWorkspace, useReady } from '../stores/data.ts';
 import { useUi } from '../stores/ui.ts';
 
-const buttonStyle = 'flex h-full items-center gap-1.5 px-1.5 hover:bg-hover hover:text-ink';
+const buttonStyle = 'flex h-full items-center gap-1.5 px-1.5 hover:bg-raised hover:text-ink';
 
 function lanText({ status, peers, presence }: LanState): string {
   if (status === 'off') return 'LAN sharing off';
@@ -27,7 +27,7 @@ export function StatusBar() {
         type="button"
         aria-pressed={isConsoleOpen}
         onClick={() => runCommand('toggle-console')}
-        className={`${buttonStyle} ${isConsoleOpen ? 'text-accent' : ''}`}
+        className={`${buttonStyle} ${isConsoleOpen ? 'text-brand' : ''}`}
       >
         <SquareTerminal size={13} /> Console
       </button>
@@ -35,7 +35,7 @@ export function StatusBar() {
         <Cookie size={13} /> Cookies
       </button>
       <button type="button" onClick={() => runCommand('open-network')} className={buttonStyle}>
-        <Network size={13} className={lan.status === 'on' ? 'text-get' : ''} /> {lanText(lan)}
+        <Network size={13} className={lan.status === 'on' ? 'text-success' : ''} /> {lanText(lan)}
       </button>
       <span className="min-w-0 flex-1 truncate">{workspace}</span>
       <button type="button" onClick={() => runCommand('toggle-layout')} className={buttonStyle}>

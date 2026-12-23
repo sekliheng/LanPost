@@ -63,7 +63,7 @@ function RailButton({
         aria-current={active || undefined}
         onClick={onClick}
         className={`flex size-9 items-center justify-center rounded-md ${
-          active ? 'bg-selected text-accent' : 'text-muted hover:bg-hover hover:text-ink'
+          active ? 'bg-selected text-brand' : 'text-muted hover:bg-raised hover:text-ink'
         }`}
       >
         <Icon size={19} strokeWidth={1.75} />

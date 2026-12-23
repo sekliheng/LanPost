@@ -1,3 +1,4 @@
+import { Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { findInRequest, hasSecretText } from '../../../shared/findSecrets.ts';
 import {
@@ -30,7 +31,7 @@ import { ExportDialog } from './ExportDialog.tsx';
 import { ImportDialog } from './ImportDialog.tsx';
 import { MoveDialog } from './MoveDialog.tsx';
 import { ShareDialog } from './ShareDialog.tsx';
-import { Button, inputStyle, Modal } from './ui.tsx';
+import { Button, inputStyle, Modal, Note } from './ui.tsx';
 
 export function Dialogs() {
   const dialog = useUi((s) => s.dialog);
@@ -45,14 +46,17 @@ export function Dialogs() {
         <Modal title={dialog.title} onClose={closeDialog}>
           <p className="wrap-anywhere">{dialog.message}</p>
           <div className="mt-4 flex justify-end gap-2">
-            <Button onClick={closeDialog}>Cancel</Button>
+            <Button autoFocus onClick={closeDialog}>
+              Cancel
+            </Button>
             <Button
-              variant={dialog.isSafe ? 'primary' : 'danger'}
+              variant="primary"
               onClick={() => {
                 closeDialog();
                 dialog.run();
               }}
             >
+              {dialog.isDeletion && <Trash2 size={14} aria-hidden />}
               {dialog.confirm}
             </Button>
           </div>
@@ -131,9 +135,9 @@ function useNameForm(initial: string, submit: (name: string) => Promise<void>) {
     </>
   );
   const message = error && (
-    <p id="record-name-error" role="alert" className="mt-1.5 text-danger">
+    <Note id="record-name-error" role="alert" className="mt-1.5">
       {error}
-    </p>
+    </Note>
   );
   return { field, message, isBusy, onSubmit };
 }
@@ -150,7 +154,11 @@ function NameDialog({ title, initial, confirm, submit, warning }: Props<'name'>)
       >
         {field}
         {message}
-        {warning && <p className="mt-3 text-danger">{warning}</p>}
+        {warning && (
+          <Note tone="warning" className="mt-3">
+            {warning}
+          </Note>
+        )}
         <div className="mt-4 flex justify-end gap-2">
           <Button onClick={closeDialog}>Cancel</Button>
           <Button type="submit" variant="primary" disabled={isBusy}>
@@ -208,10 +216,10 @@ function SaveRequestDialog({ tabId, then }: Props<'save-request'>) {
         {field}
         <PlaceField places={places} {...{ placeId, setPlaceId, projectName, setProjectName }} />
         {secrets.length > 0 && (
-          <p role="alert" className="mt-3 text-danger">
+          <Note tone="warning" role="alert" className="mt-3">
             This project is shared, and these places look like they hold a secret:{' '}
             {secrets.join(', ')}. Everyone with access will see it.
-          </p>
+          </Note>
         )}
         {message}
         <div className="mt-4 flex justify-end gap-2">
@@ -254,10 +262,10 @@ function SaveDocumentDialog({ documentId, tabId, then }: Props<'save-document'>)
         {field}
         <PlaceField places={places} {...{ placeId, setPlaceId, projectName, setProjectName }} />
         {isWarned && (
-          <p role="alert" className="mt-3 text-danger">
+          <Note tone="warning" role="alert" className="mt-3">
             This project is shared, and the text looks like it holds a secret. Everyone with access
             will see it.
-          </p>
+          </Note>
         )}
         {message}
         <div className="mt-4 flex justify-end gap-2">
@@ -349,12 +357,10 @@ function DisconnectDialog({ tabId }: { tabId: string }) {
           onChange={(event) => setCode(event.target.value)}
           className={`${inputStyle} h-8 w-28`}
         />
-        <p
-          id="close-code-help"
-          className={`mt-1 text-xs ${isCodeWrong ? 'text-danger' : 'text-muted'}`}
-        >
-          1000 is a normal end. Apps can use 3000 to 4999 for their own meaning.
-        </p>
+        <div id="close-code-help" className="mt-1 text-xs text-muted">
+          {isCodeWrong && <Note>This code cannot be sent.</Note>}
+          <p>1000 is a normal end. Apps can use 3000 to 4999 for their own meaning.</p>
+        </div>
         <label className="mt-3 mb-1 block text-muted" htmlFor="close-reason">
           Reason (optional)
         </label>
@@ -366,9 +372,9 @@ function DisconnectDialog({ tabId }: { tabId: string }) {
           className={`${inputStyle} h-8 w-full`}
         />
         {isTooLong && (
-          <p role="alert" className="mt-1 text-xs text-danger">
+          <Note role="alert" className="mt-1 text-xs">
             The reason can hold up to {MAX_CLOSE_REASON} bytes.
-          </p>
+          </Note>
         )}
         <div className="mt-4 flex justify-end gap-2">
           <Button onClick={closeDialog}>Cancel</Button>
@@ -400,7 +406,7 @@ function CloseTabDialog({ tabId }: { tabId: string }) {
             discardTab(tabId);
           }}
         >
-          Don’t save
+          <Trash2 size={14} aria-hidden /> Don’t save
         </Button>
         <Button onClick={closeDialog}>Cancel</Button>
         <Button

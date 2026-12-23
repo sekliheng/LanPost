@@ -64,7 +64,7 @@ export function TabArea() {
               type="button"
               aria-label="New request"
               title="New request"
-              className="inline-flex size-6 shrink-0 items-center justify-center rounded text-muted hover:bg-hover hover:text-ink"
+              className="inline-flex size-6 shrink-0 items-center justify-center rounded text-muted hover:bg-raised hover:text-ink"
             >
               <Plus size={15} />
             </button>
@@ -161,7 +161,7 @@ function TabHandle({ tab, isActive }: { tab: Tab; isActive: boolean }) {
       ref={element}
       onAuxClick={(event) => event.button === 1 && closeTab(tab.id)}
       className={`group flex max-w-52 min-w-24 items-center border-r border-line pr-1.5 ${
-        isActive ? 'bg-canvas' : 'text-muted hover:bg-hover'
+        isActive ? 'bg-canvas shadow-[inset_0_2px_0_var(--brand)]' : 'text-muted hover:bg-raised'
       }`}
     >
       <Tabs.Trigger
@@ -191,10 +191,10 @@ function TabHandle({ tab, isActive }: { tab: Tab; isActive: boolean }) {
         tabIndex={-1}
         title={`Close ${name}`}
         onClick={() => closeTab(tab.id)}
-        className="flex size-4.5 shrink-0 items-center justify-center rounded text-muted hover:bg-hover hover:text-ink"
+        className="flex size-4.5 shrink-0 items-center justify-center rounded text-muted hover:bg-raised hover:text-ink"
       >
         {isDirty && (
-          <span aria-hidden className="size-2 rounded-full bg-accent group-hover:hidden" />
+          <span aria-hidden className="size-2 rounded-full bg-muted group-hover:hidden" />
         )}
         <X size={13} className={isDirty ? 'hidden group-hover:block' : ''} />
       </button>
@@ -277,6 +277,6 @@ function SplitPanes({ request, response }: { request: ReactNode; response: React
 }
 
 export const separatorStyle = (isVertical: boolean) =>
-  `bg-line outline-none data-[separator=active]:bg-accent data-[separator=focus]:bg-accent data-[separator=hover]:bg-accent ${
+  `bg-line outline-none data-[separator=active]:bg-brand data-[separator=focus]:bg-brand data-[separator=hover]:bg-field ${
     isVertical ? 'w-px' : 'h-px'
   }`;

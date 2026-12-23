@@ -3,7 +3,7 @@ import { formatLabels, payloadSchema, type Payload } from '../../../../shared/re
 import { variablePattern } from '../../../../shared/variables.ts';
 import { CodeEditor } from '../CodeEditor.tsx';
 import { FileField } from '../FileField.tsx';
-import { Button, inputStyle } from '../ui.tsx';
+import { Button, inputStyle, Note } from '../ui.tsx';
 
 const formats = Object.entries(formatLabels);
 
@@ -73,13 +73,9 @@ export function PayloadEditor({ label, payload, onChange }: PayloadProps) {
   return (
     <>
       {problem && (
-        <p
-          role="status"
-          className="shrink-0 truncate px-3 pb-1 text-xs text-danger"
-          title={problem}
-        >
-          Not valid JSON: {problem}
-        </p>
+        <Note role="status" className="shrink-0 px-3 pb-1 text-xs" title={problem}>
+          <span className="line-clamp-1">Not valid JSON: {problem}</span>
+        </Note>
       )}
       <div className="min-h-24 flex-1 border-t border-line">
         {payload.format === 'file' ? (

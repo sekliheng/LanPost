@@ -5,7 +5,7 @@ import { attempt } from '../lib/actions.ts';
 import { api, messageOf, unwrap } from '../lib/api.ts';
 import { activeWorkspace, useReady } from '../stores/data.ts';
 import { closeDialog, openDialog } from '../stores/ui.ts';
-import { Button, Checkbox, IconButton, inputStyle, Modal } from './ui.tsx';
+import { Button, Checkbox, IconButton, inputStyle, Modal, Note } from './ui.tsx';
 
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
@@ -43,7 +43,8 @@ export function CookiesPage() {
       kind: 'confirm',
       title: 'Delete all cookies?',
       message: `This deletes every cookie of the workspace “${workspace.name}”. It cannot be undone.`,
-      confirm: 'Delete all',
+      confirm: 'Delete all cookies',
+      isDeletion: true,
       run: () => attempt(() => unwrap(api.clearCookies({ workspaceId }))),
     });
 
@@ -72,11 +73,7 @@ export function CookiesPage() {
           </Button>
         )}
       </div>
-      {error && (
-        <p role="alert" className="text-danger">
-          {error}
-        </p>
-      )}
+      {error && <Note role="alert">{error}</Note>}
       {cookies && shown.length === 0 && (
         <p className="py-6 text-center text-muted">
           {term ? 'No cookie matches.' : 'No cookies yet.'}
@@ -258,11 +255,7 @@ export function CookieDialog({
           {flag('Only over HTTPS', 'secure')}
           {flag('HttpOnly', 'httpOnly')}
         </div>
-        {error && (
-          <p role="alert" className="text-danger">
-            {error}
-          </p>
-        )}
+        {error && <Note role="alert">{error}</Note>}
         <div className="mt-1 flex justify-end gap-2">
           <Button onClick={closeDialog}>Cancel</Button>
           <Button type="submit" variant="primary">

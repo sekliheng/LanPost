@@ -4,7 +4,7 @@ import { openUnsaved } from '../lib/actions.ts';
 import { api, messageOf, unwrap } from '../lib/api.ts';
 import { useReady } from '../stores/data.ts';
 import { ResponseTabs } from './ResponseView.tsx';
-import { Button, methodColor, statusColor } from './ui.tsx';
+import { Button, HttpStatus, methodColor, Note } from './ui.tsx';
 
 export function ExampleTab({ id }: { id: string }) {
   const example = useReady((s) => s.examples.get(id));
@@ -37,9 +37,9 @@ export function ExampleTab({ id }: { id: string }) {
       </div>
       <div className="min-h-0 flex-1">
         {error && (
-          <p role="alert" className="p-6 text-danger">
+          <Note role="alert" className="p-6">
             {error}
-          </p>
+          </Note>
         )}
         {body && (
           <ResponseTabs
@@ -47,9 +47,7 @@ export function ExampleTab({ id }: { id: string }) {
             body={body}
             summary={
               <>
-                <span className={`font-semibold ${statusColor(status)}`}>
-                  {status} {statusText}
-                </span>
+                <HttpStatus {...{ status, text: statusText }} className="font-semibold" />
                 <span>{formatBytes(body.length)}</span>
               </>
             }

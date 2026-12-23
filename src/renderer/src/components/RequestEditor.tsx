@@ -265,7 +265,7 @@ export const DescriptionField = ({ content, edit }: { content: RequestContent; e
     placeholder="What this request is for"
     value={content.description}
     onChange={(event) => edit({ description: event.target.value })}
-    className="h-full w-full resize-none rounded border border-line bg-canvas p-2 select-text"
+    className="h-full w-full resize-none rounded border border-field bg-raised p-2 select-text"
   />
 );
 
@@ -378,7 +378,6 @@ function BodyEditor({
                 name="body-type"
                 checked={body.type === type}
                 onChange={() => choose(type)}
-                className="accent-accent"
               />
               {label}
             </label>

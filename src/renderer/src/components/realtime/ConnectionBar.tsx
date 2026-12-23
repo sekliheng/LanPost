@@ -1,4 +1,11 @@
-import { ChevronDown } from 'lucide-react';
+import {
+  AlertCircle,
+  ChevronDown,
+  LoaderCircle,
+  Plug,
+  Unplug,
+  type LucideIcon,
+} from 'lucide-react';
 import { isOpenPhase, phaseLabels, type Phase } from '../../../../shared/realtime/connection.ts';
 import { typeLabels } from '../../../../shared/realtime/request.ts';
 import { badgeOf, typeOf, type RequestContent } from '../../../../shared/requests.ts';
@@ -8,22 +15,25 @@ import { openDialog } from '../../stores/ui.ts';
 import { SaveButton, UrlField } from '../RequestEditor.tsx';
 import { Button, inputStyle, methodColor } from '../ui.tsx';
 
-const phaseColors: Record<Phase, string> = {
-  disconnected: 'bg-line',
-  connecting: 'bg-post',
-  connected: 'bg-get',
-  reconnecting: 'bg-post',
-  disconnecting: 'bg-post',
-  error: 'bg-danger',
+const waiting = { Icon: LoaderCircle, style: 'text-warning animate-spin' };
+const phaseLooks: Record<Phase, { Icon: LucideIcon; style: string }> = {
+  disconnected: { Icon: Unplug, style: 'text-field' },
+  connecting: waiting,
+  connected: { Icon: Plug, style: 'text-success' },
+  reconnecting: waiting,
+  disconnecting: waiting,
+  error: { Icon: AlertCircle, style: 'text-danger' },
 };
 
-export const PhaseDot = ({ phase }: { phase: Phase }) => (
-  <span
-    aria-hidden
-    title={phaseLabels[phase]}
-    className={`size-2 shrink-0 rounded-full ${phaseColors[phase]}`}
-  />
-);
+/** Differs in shape as well as color. */
+export function PhaseIcon({ phase }: { phase: Phase }) {
+  const { Icon, style } = phaseLooks[phase];
+  return (
+    <span aria-hidden title={phaseLabels[phase]} className="shrink-0">
+      <Icon size={12} className={style} />
+    </span>
+  );
+}
 
 export const usePhase = (tabId: string): Phase =>
   useConnections((s) => s[tabId]?.status.phase) ?? 'disconnected';
@@ -34,7 +44,7 @@ export function TabPhase({ tabId }: { tabId: string }) {
   if (phase === 'disconnected') return null;
   return (
     <>
-      <PhaseDot phase={phase} />
+      <PhaseIcon phase={phase} />
       <span className="sr-only">{phaseLabels[phase]}:</span>
     </>
   );

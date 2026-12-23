@@ -42,7 +42,8 @@ export type OpenDialog =
       title: string;
       message: string;
       confirm: string;
-      isSafe?: boolean;
+      /** Takes something away for good. `confirm` then says what. */
+      isDeletion?: boolean;
       run: () => void;
     }
   | { kind: 'save-request'; tabId: string; then?: () => void }

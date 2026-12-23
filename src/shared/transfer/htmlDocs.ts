@@ -14,6 +14,7 @@ import {
   type Payload,
   type SavedMessage,
 } from '../realtime/request.ts';
+import { cssColors, methodColorName } from '../colors.ts';
 import { badgeOf, type RequestData } from '../requests.ts';
 import { writeCode } from './code.ts';
 import { plainRequest } from './plainRequest.ts';
@@ -32,6 +33,10 @@ const MAX_BODY = 20_000;
 const escape = (text: string) =>
   text.replace(/[&<>"']/g, (character) => `&#${character.charCodeAt(0)};`);
 const code = (text: string) => `<code>${escape(text)}</code>`;
+const badge = (content: RequestData) => {
+  const text = badgeOf(content);
+  return `<b style="color:var(--${methodColorName(text)})">${escape(text)}</b>`;
+};
 const block = (text: string) =>
   `<pre><code>${escape(text.length > MAX_BODY ? `${text.slice(0, MAX_BODY)}\n… (cut short)` : text)}</code></pre>`;
 
@@ -107,7 +112,7 @@ ${sections}
         const tag = `h${Math.min(level, 6)}`;
         if (item.type === 'request') {
           menu.push(
-            `<li><a href="#request-${item.id}"><b>${escape(badgeOf(item.content))}</b> ${escape(item.name)}</a></li>`,
+            `<li><a href="#request-${item.id}">${badge(item.content)} ${escape(item.name)}</a></li>`,
           );
           return this.#request(item, auth, tag);
         }
@@ -127,7 +132,7 @@ ${sections}
     const { connection, listeners, messages } = content;
     const parts = [
       `<${tag}>${escape(name)}</${tag}>`,
-      `<p class="address"><b>${escape(badgeOf(content))}</b> ${code(url)}</p>`,
+      `<p class="address">${badge(content)} ${code(url)}</p>`,
       this.#markdown(description),
       `<p>Auth: ${describeAuth(auth)}</p>`,
       table(
@@ -338,19 +343,18 @@ function examplePart({ name, status, statusText, headers, body }: TreeExample): 
 const logo = `<div class="logo" role="img" aria-label="${escape(APP_NAME)}">${lightLogo.trim()}${darkLogo.trim()}</div>`;
 
 const style = `
-:root{color-scheme:light dark;--ink:#1c2524;--muted:#5b6b69;--line:#d9e0df;--panel:#f4f7f6;--accent:#0f766e}
-@media(prefers-color-scheme:dark){:root{--ink:#e2e8e7;--muted:#93a3a0;--line:#2f3b39;--panel:#1b2322;--accent:#5eead4}body{background:#141a19}}
+${cssColors(['canvas', 'panel', 'line', 'ink', 'muted', 'brand', 'success', 'warning', 'info', 'patch', 'delete', 'live'])}
 *{box-sizing:border-box}
-body{margin:0;display:flex;font:15px/1.55 system-ui,sans-serif;color:var(--ink)}
+body{margin:0;display:flex;font:15px/1.55 system-ui,sans-serif;color:var(--ink);background:var(--canvas)}
+:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
 nav{position:sticky;top:0;height:100vh;width:280px;flex:none;overflow:auto;padding:20px;border-right:1px solid var(--line);background:var(--panel);font-size:13px}
-nav ul{list-style:none;margin:6px 0;padding-left:12px}nav>ul{padding:0}nav li{margin:4px 0;overflow-wrap:anywhere}nav a{color:inherit;text-decoration:none}nav a:hover{text-decoration:underline}nav b{font-size:11px;color:var(--accent)}
+nav ul{list-style:none;margin:6px 0;padding-left:12px}nav>ul{padding:0}nav li{margin:4px 0;overflow-wrap:anywhere}nav a{color:inherit;text-decoration:none}nav a:hover{text-decoration:underline}nav b{font-size:11px}
 nav .logo{margin:28px 0 8px}.logo svg{display:block;height:20px}.logo svg+svg{display:none}
 @media(prefers-color-scheme:dark){.logo svg{display:none}.logo svg+svg{display:block}}
 main{flex:1;min-width:0;max-width:900px;padding:32px 40px 80px}
 h1,h2,h3,h4,h5,h6{line-height:1.3;margin:1.6em 0 .5em}h1{margin-top:0}h6{font-size:13px;color:var(--muted)}
-a{color:var(--accent)}
+a{color:var(--brand)}
 article{border-top:1px solid var(--line);margin-top:28px}
-.address b{color:var(--accent)}
 code,pre{font:13px/1.5 ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere}
 pre{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:12px;overflow:auto;white-space:pre-wrap}
 table{border-collapse:collapse;width:100%;margin:12px 0}caption{text-align:left;font-weight:600;font-size:13px;color:var(--muted);padding:4px 0}

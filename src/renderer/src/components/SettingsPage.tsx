@@ -40,7 +40,7 @@ export function SettingsPage() {
             <RadioGroup.Item
               key={value}
               value={value}
-              className="flex h-8 items-center gap-2 rounded border border-line px-3 hover:bg-hover data-[state=checked]:border-accent data-[state=checked]:bg-selected"
+              className="flex h-8 items-center gap-2 rounded border border-line px-3 hover:bg-raised data-[state=checked]:border-brand data-[state=checked]:bg-selected"
             >
               <Icon size={15} />
               {label}
@@ -233,7 +233,6 @@ function ProxySection() {
               name="proxy-mode"
               checked={proxy.mode === mode}
               onChange={() => change({ mode })}
-              className="accent-accent"
             />
             {label}
           </label>

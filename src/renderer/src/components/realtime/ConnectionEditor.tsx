@@ -1,4 +1,3 @@
-import { AlertTriangle } from 'lucide-react';
 import { Tabs } from 'radix-ui';
 import { useId } from 'react';
 import { emptyAuth } from '../../../../shared/auth.ts';
@@ -32,7 +31,7 @@ import {
   VerifyTls,
   type Edit,
 } from '../RequestEditor.tsx';
-import { inputStyle, tabStyle } from '../ui.tsx';
+import { inputStyle, tabStyle, Note } from '../ui.tsx';
 import { AuthPayloadField } from './AuthPayloadField.tsx';
 import { Composer } from './Composer.tsx';
 import { EventList } from './EventList.tsx';
@@ -267,12 +266,11 @@ function MqttSettings({
           onChange={(clientId) => change({ clientId })}
         />
         {connection.clientId.trim() !== '' && (
-          <p role="status" className="mt-1 flex gap-1.5 text-xs text-danger">
-            <AlertTriangle size={13} className="mt-px shrink-0" />
+          <Note tone="warning" role="status" className="mt-1 text-xs">
             {isShared
               ? 'This project is shared, so others get this ID too. A broker disconnects the first client when a second one connects with the same ID, so only one of you can be connected.'
               : 'A broker disconnects the first client when a second one connects with the same ID.'}
-          </p>
+          </Note>
         )}
       </div>
       <Toggle

@@ -16,7 +16,7 @@ import { useReady } from '../stores/data.ts';
 import { useTabs } from '../stores/tabs.ts';
 import { Autocomplete } from './Autocomplete.tsx';
 import { SecretField } from './SecretField.tsx';
-import { Button, inputStyle } from './ui.tsx';
+import { Button, inputStyle, Note } from './ui.tsx';
 
 const ReadOnlyContext = createContext(false);
 
@@ -396,9 +396,9 @@ function OAuthToken({
         )}
       </div>
       {error && (
-        <p role="alert" className="mt-2 text-danger select-text">
+        <Note role="alert" className="mt-2 select-text">
           {error}
-        </p>
+        </Note>
       )}
     </div>
   );

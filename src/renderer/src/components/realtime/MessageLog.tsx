@@ -31,8 +31,8 @@ import { useTabMemory } from '../../lib/useTabMemory.ts';
 import { useConnections, type ConnectionView } from '../../stores/connections.ts';
 import { notify } from '../../stores/ui.ts';
 import { CodeEditor } from '../CodeEditor.tsx';
-import { Button, inputStyle } from '../ui.tsx';
-import { PhaseDot } from './ConnectionBar.tsx';
+import { Button, inputStyle, Note } from '../ui.tsx';
+import { PhaseIcon } from './ConnectionBar.tsx';
 import { Swatch } from './Swatch.tsx';
 
 const ROW = 26;
@@ -260,7 +260,7 @@ function StatusLine({ status }: { status: ConnectionStatus }) {
     <div className="shrink-0 border-b border-line px-3 py-1.5 text-xs">
       <p className="flex flex-wrap items-center gap-x-3">
         <span role="status" className="flex items-center gap-1.5 text-[13px] font-semibold">
-          <PhaseDot phase={phase} />
+          <PhaseIcon phase={phase} />
           {phaseLabels[phase]}
         </span>
         {phase === 'connected' && <span className="text-muted">for {clockTime(now - since)}</span>}
@@ -466,7 +466,7 @@ function linksOf({ seq, replyTo }: LogEntry, entries: readonly LogEntry[]): Mess
 }
 
 const icons = { sent: ArrowUp, received: ArrowDown, system: Info };
-const iconColors = { sent: 'text-post', received: 'text-get', system: 'text-muted' };
+const iconColors = { sent: 'text-info', received: 'text-success', system: 'text-muted' };
 
 function Row({
   entry: { seq, at, kind, preview, size, isError, isBinary, event, tags, color },
@@ -490,7 +490,7 @@ function Row({
       aria-expanded={isOpen}
       onClick={onToggle}
       style={{ height: ROW }}
-      className="flex w-full items-center gap-2 border-b border-line px-2 text-left text-xs hover:bg-hover focus-visible:-outline-offset-2"
+      className="flex w-full items-center gap-2 border-b border-line px-2 text-left text-xs hover:bg-raised focus-visible:-outline-offset-2"
     >
       <Arrow size={12} className="shrink-0 text-muted" />
       <Icon size={13} className={`shrink-0 ${isError ? 'text-danger' : iconColors[kind]}`} />
@@ -636,9 +636,9 @@ function Detail({
       )}
       <div className="min-h-0 flex-1 border-t border-line">
         {error ? (
-          <p role="alert" className="p-3 text-danger">
+          <Note role="alert" className="p-3">
             {error}
-          </p>
+          </Note>
         ) : (
           detail && (
             <CodeEditor

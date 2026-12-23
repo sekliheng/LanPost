@@ -7,7 +7,7 @@ import { api, messageOf, unwrap } from '../lib/api.ts';
 import { dayName, timeFormat } from '../lib/dates.ts';
 import { activeWorkspace, useReady } from '../stores/data.ts';
 import { openDialog } from '../stores/ui.ts';
-import { Button, IconButton, inputStyle, methodColor, shortUrl, statusColor } from './ui.tsx';
+import { Button, HttpStatus, IconButton, inputStyle, methodColor, shortUrl, Note } from './ui.tsx';
 
 export function HistorySidebar() {
   const workspaceId = useReady((s) => activeWorkspace(s).id);
@@ -40,6 +40,7 @@ export function HistorySidebar() {
       title: 'Clear history?',
       message: 'This removes the whole history of this workspace. It cannot be undone.',
       confirm: 'Clear history',
+      isDeletion: true,
       run: () => attempt(() => unwrap(api.clearHistory({ workspaceId }))),
     });
 
@@ -65,9 +66,9 @@ export function HistorySidebar() {
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-2">
         {error && (
-          <p role="alert" className="p-3 text-danger">
+          <Note role="alert" className="p-3">
             {error}
-          </p>
+          </Note>
         )}
         {entries?.length === 0 && (
           <p className="p-4 text-center text-muted">
@@ -101,7 +102,7 @@ function Entry({ entry }: { entry: HistoryEntry }) {
     ? (error ?? `Connected for ${formatDuration(durationMs ?? 0)}`)
     : (status ?? error);
   return (
-    <li className="group flex h-7 items-center rounded pr-1 hover:bg-hover">
+    <li className="group flex h-7 items-center rounded pr-1 hover:bg-raised">
       <button
         type="button"
         title={`${method} ${url}\n${result} at ${timeFormat.format(sentAt)}`}
@@ -114,11 +115,15 @@ function Entry({ entry }: { entry: HistoryEntry }) {
           {method.slice(0, 5)}
         </span>
         <span className="min-w-0 flex-1 truncate">{shortUrl(url)}</span>
-        <span
-          className={`text-[10px] font-bold ${status ? statusColor(status) : error === null ? 'text-muted' : 'text-danger'}`}
-        >
-          {status ?? (error === null ? formatDuration(durationMs ?? 0) : 'ERR')}
-        </span>
+        {status ? (
+          <HttpStatus status={status} className="text-[10px] font-bold" />
+        ) : error === null ? (
+          <span className="text-[10px] font-bold text-muted">
+            {formatDuration(durationMs ?? 0)}
+          </span>
+        ) : (
+          <Note className="text-[10px] font-bold">ERR</Note>
+        )}
       </button>
       <IconButton
         label={`Remove ${method} ${url} from history`}

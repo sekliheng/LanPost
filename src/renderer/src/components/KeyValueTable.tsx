@@ -164,7 +164,7 @@ export function KeyValueTable({
             }}
             spellCheck={false}
             rows={10}
-            className="w-full resize-y rounded border border-line bg-canvas p-2 font-mono text-xs select-text"
+            className="w-full resize-y rounded border border-field bg-raised p-2 font-mono text-xs select-text"
           />
           <p className="text-xs text-muted">
             One {noun} per line, as “name: value”. Start a line with // to turn it off.
@@ -197,7 +197,7 @@ export function FormTable({ rows, onChange }: Omit<Shared<FormRow>, 'noun'>) {
           <IconButton
             label={row.kind === 'file' ? 'Use text instead' : 'Use a file instead'}
             aria-pressed={row.kind === 'file'}
-            className={`mr-1 ${row.kind === 'file' ? 'text-accent' : ''}`}
+            className={`mr-1 ${row.kind === 'file' ? 'text-brand' : ''}`}
             onClick={() => change({ kind: row.kind === 'file' ? 'text' : 'file' })}
           >
             <FileUp size={13} />

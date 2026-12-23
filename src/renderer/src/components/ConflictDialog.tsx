@@ -39,7 +39,7 @@ export function ConflictDialog({ question }: { question: ConflictQuestion }) {
                 return (
                   <div
                     key={choice}
-                    className={`flex min-w-0 flex-col rounded border ${isChosen ? 'border-accent' : 'border-line'}`}
+                    className={`flex min-w-0 flex-col rounded border ${isChosen ? 'border-brand' : 'border-line'}`}
                   >
                     {isSingle ? (
                       <p className="px-2 py-1 text-xs text-muted">{title}</p>
@@ -50,7 +50,6 @@ export function ConflictDialog({ question }: { question: ConflictQuestion }) {
                           name={part.id}
                           checked={isChosen}
                           onChange={() => setChoices({ ...choices, [part.id]: choice })}
-                          className="accent-accent"
                         />
                         {title}
                       </label>
