@@ -14,8 +14,11 @@ import { activeWorkspace, getReady, useReady } from '../stores/data.ts';
 import { getTab, tabContent } from '../stores/tabs.ts';
 import { closeDialog, useUi, type OpenDialog } from '../stores/ui.ts';
 import { CookieDialog } from './CookiesPage.tsx';
+import { CodeDialog } from './CodeDialog.tsx';
 import { CommandPalette, RequestPicker } from './CommandPalette.tsx';
 import { ConflictDialog } from './ConflictDialog.tsx';
+import { ExportDialog } from './ExportDialog.tsx';
+import { ImportDialog } from './ImportDialog.tsx';
 import { ShareDialog } from './ShareDialog.tsx';
 import { Button, inputStyle, Modal } from './ui.tsx';
 
@@ -49,6 +52,12 @@ export function Dialogs() {
       return <SaveRequestDialog {...dialog} />;
     case 'share':
       return <ShareDialog rootId={dialog.rootId} />;
+    case 'import':
+      return <ImportDialog />;
+    case 'export':
+      return <ExportDialog {...dialog} />;
+    case 'code':
+      return <CodeDialog {...dialog} />;
     case 'save-document':
       return <SaveDocumentDialog {...dialog} />;
     case 'pick-request':

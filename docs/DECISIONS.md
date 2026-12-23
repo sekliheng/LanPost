@@ -94,3 +94,15 @@ Newest last. Each entry says what was chosen and why.
 73. **The activity list is read from the change log**, and shows people only what happened since the item was shared with them. It names fields, never values.
 74. **Network changes are noticed by comparing addresses every 3 seconds** and on wake. Discovery then restarts on every adapter, and connections that no longer answer are replaced.
 75. **Markdown is made safe twice:** `markdown-it` runs without HTML, and DOMPurify only lets plain formatting through. Images are never loaded. Web links show their full address and ask before the browser opens.
+
+## Phase 6
+
+76. **Every import and export goes through one project tree** (`src/shared/transfer/tree.ts`). A format only has to be turned into that tree or made from it. The converters are our own, so everything they cannot keep goes in the report. Only YAML uses a library, `yaml`.
+77. **Files are read in a worker**, with limits on size (100 MB), time and memory. Nothing is saved until the user has seen the report and confirms. An import is then saved whole or not at all.
+78. **Secrets travel beside the tree, never in it.** An export has none unless the user ticks the box, and never has file paths. Restoring always makes a new project, with new IDs for everything.
+79. **Imported scripts are stored but not in the records**, so they are not shared over the network. They are kept when a project is duplicated or exported. Nothing runs them until phase 7.
+80. **A Postman environment goes in a project the user chooses.** Postman globals become global variables; a name that is already in use is added turned off.
+81. **cURL: redirects are followed even without `-L`**, as in every new request here. A command without a password or token gets "No auth", so it does not inherit one. Pasting in the URL field fills an empty tab, and otherwise opens a new one.
+82. **Generated code has variables filled in, but secrets by name** (`{{token}}`), unless the user asks for them.
+83. **API docs are one HTML file without scripts** that loads nothing. They never contain secrets. In the app, the frame may be reached by the app (`allow-same-origin`) so that links in the page work; scripts and forms in it stay blocked.
+84. **The package holds only the built app.** `npm run test:package` fails if anything else gets in. Until phase 6, source code and docs were packed by mistake.

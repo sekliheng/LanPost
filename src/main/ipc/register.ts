@@ -11,9 +11,11 @@ import type { LanService } from '../lan/service.ts';
 import type { OAuthService } from '../http/oauth.ts';
 import type { HttpService } from '../http/service.ts';
 import { isUiUrl } from '../security.ts';
+import { generateCode } from '../http/code.ts';
 import { AppError } from '../services/errors.ts';
 import { AUTH_FIELD } from '../services/localValues.ts';
 import type { Services } from '../services/index.ts';
+import { TransferFiles } from '../transfer/files.ts';
 import { dispatch, type Handlers } from './dispatch.ts';
 import { chooseFile, saveResponse } from './files.ts';
 
@@ -31,6 +33,7 @@ export function registerIpc(dependencies: Dependencies): void {
   const { services, http, oauth, bodies, profile, lan, openBrowser } = dependencies;
   const { workspaces, library, variables, cookies, tabs, history, settings } = services;
   const { localValues, localActor: me, sharedProjects } = services;
+  const files = new TransferFiles(services);
   const handlers: Handlers = {
     'app:info': () => ({
       version: app.getVersion(),
@@ -101,6 +104,13 @@ export function registerIpc(dependencies: Dependencies): void {
 
     'links:open': ({ url }) => openBrowser(url),
     'clipboard:write': ({ text }) => clipboard.writeText(text),
+
+    'import:choose': () => files.chooseImport(),
+    'import:confirm': (input) => files.confirmImport(input),
+    'import:forget': ({ importId }) => files.forgetImport(importId),
+    'export:project': (input) => files.exportProject(input),
+    'docs:get': ({ projectId }) => files.docs(projectId),
+    'code:generate': (input) => generateCode(services, input),
 
     'lan:get': () => lan.getState(),
     'lan:setName': ({ name }) => lan.setName(name),

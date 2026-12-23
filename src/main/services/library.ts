@@ -23,6 +23,7 @@ import type { Db } from '../db/database.ts';
 import { AppError } from './errors.ts';
 import type { LocalValues } from './localValues.ts';
 import type { Actor, RecordStore, RecordType } from './recordStore.ts';
+import { readScripts, writeScripts } from './scripts.ts';
 import { environmentType, variableType, type VariableService } from './variables.ts';
 import type { WorkspaceService } from './workspaces.ts';
 
@@ -448,6 +449,7 @@ export class LibraryService {
       const { id, name, ...source } = this.#records.get(projectType, ref.id);
       const fields = { ...source, hostPeerId: null, name: copyName(name), position: 0 };
       const copy = this.#records.create(projectType, fields, actor);
+      writeScripts(this.#db, 'projects', copy.id, readScripts(this.#db, 'projects', id));
       this.#copies = new Map();
       this.#copyChildren({ projectId: id, folderId: null }, copy.id, null, actor);
       this.#copyVariables({ projectId: id, environmentId: null }, copy.id, null, actor);
@@ -528,6 +530,7 @@ export class LibraryService {
       { name, description, auth, position, projectId: place.projectId, parentId: place.folderId },
       actor,
     );
+    writeScripts(this.#db, 'folders', copy.id, readScripts(this.#db, 'folders', source.id));
     const from = { projectId: source.projectId, folderId: source.id };
     this.#copyChildren(from, place.projectId, copy.id, actor);
     return { type: 'folder', id: copy.id };
@@ -537,6 +540,7 @@ export class LibraryService {
     const { projectId, folderId } = place;
     const copy = this.#records.create(requestType, { ...source, projectId, folderId }, actor);
     this.#copies.set(source.id, copy.id);
+    writeScripts(this.#db, 'requests', copy.id, readScripts(this.#db, 'requests', source.id));
     for (const example of this.#records.list(this.#exampleType, { requestId: source.id })) {
       this.#copyExample(example, copy.id, actor);
     }

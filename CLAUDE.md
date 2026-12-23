@@ -16,7 +16,7 @@ Local-first desktop API client (macOS, Windows) with direct computer-to-computer
 
 ## Stack
 
-Electron, electron-vite, electron-builder · React, TypeScript (strict), Tailwind CSS, Radix, Zustand · better-sqlite3 · Monaco (bundled) · undici, ws, bonjour-service · quickjs-emscripten · zod · Vitest, Playwright
+Electron, electron-vite, electron-builder · React, TypeScript (strict), Tailwind CSS, Radix, Zustand · better-sqlite3 · Monaco (bundled) · undici, ws, bonjour-service · quickjs-emscripten · zod · yaml · Vitest, Playwright
 
 Pinned for a reason:
 
@@ -37,13 +37,13 @@ Keep this list true as scripts change.
 | `npm test` | Vitest unit and integration tests |
 | `npm run test:e2e` | Playwright against the built app |
 | `npm run build` | Production bundles |
-| `npm run package` then `npm run test:package` | Unpacked app, then a check that it starts |
+| `npm run package` then `npm run test:package` | Unpacked app, then a check of its files and that it starts |
 | `npm run dist` | Installer for the current OS |
 
 ## Layout
 
 ```
-src/main/       Electron main: db/, services/, http/, lan/, scripts/, ipc/
+src/main/       Electron main: db/, services/, http/, lan/, transfer/, scripts/, ipc/
 src/preload/    The typed bridge, nothing else
 src/renderer/   React UI
 src/shared/     Types, zod schemas, pure logic, app constants

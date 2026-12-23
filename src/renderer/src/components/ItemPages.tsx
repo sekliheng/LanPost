@@ -7,6 +7,7 @@ import { ItemAccessContext, useAccess, useHost } from '../lib/sharing.ts';
 import { useVariableSet, VariablesContext } from '../lib/variables.ts';
 import { getReady, useReady } from '../stores/data.ts';
 import { AuthEditor } from './AuthEditor.tsx';
+import { Markdown } from './Markdown.tsx';
 import { Button } from './ui.tsx';
 import { VariablesTable } from './VariablesTable.tsx';
 
@@ -42,6 +43,15 @@ function Page({
 const Heading = ({ children }: { children: string }) => (
   <h2 className="mb-2 font-semibold">{children}</h2>
 );
+
+/** Comes from an import. */
+const Description = ({ text, projectId }: { text: string; projectId: string }) =>
+  text.trim() === '' ? null : (
+    <section className="mb-8 max-w-3xl">
+      <Heading>Description</Heading>
+      <Markdown text={text} projectId={projectId} />
+    </section>
+  );
 
 /** Says whose item this is, and what can still be filled in. */
 function SharedNote({ projectId }: { projectId: string }) {
@@ -111,6 +121,7 @@ export function ProjectPage({ id }: { id: string }) {
     <VariablesContext value={variables}>
       <Page title={project.name} help="Auth and variables for everything in this project.">
         <SharedNote projectId={id} />
+        <Description text={project.description} projectId={id} />
         <section className="mb-8">
           <Heading>Auth</Heading>
           <SavedAuth
@@ -139,6 +150,7 @@ export function FolderPage({ id }: { id: string }) {
     <VariablesContext value={variables}>
       <Page title={folder.name} help="Auth for the requests in this folder.">
         <SharedNote projectId={folder.projectId} />
+        <Description text={folder.description} projectId={folder.projectId} />
         <SavedAuth
           item={{ type: 'folder', id }}
           name={folder.name}

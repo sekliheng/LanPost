@@ -60,7 +60,7 @@ export function rootOfOpenItem({ kind, recordId }: Tab, ready = getReady()): str
   if (kind === 'settings' || kind === 'cookies' || kind === 'globals' || kind === 'network') {
     return undefined;
   }
-  if (kind === 'activity') {
+  if (kind === 'activity' || kind === 'docs') {
     return ready.projects.has(recordId) || ready.documents.has(recordId) ? recordId : undefined;
   }
   return rootOfItem({ type: kind, id: recordId }, ready);

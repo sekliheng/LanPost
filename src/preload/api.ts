@@ -41,6 +41,12 @@ export interface PreloadApi {
   getKnownSecrets: Call<'secrets:known'>;
   copyText: Call<'clipboard:write'>;
   openLink: Call<'links:open'>;
+  chooseImport: Call<'import:choose'>;
+  confirmImport: Call<'import:confirm'>;
+  forgetImport: Call<'import:forget'>;
+  exportProject: Call<'export:project'>;
+  getDocs: Call<'docs:get'>;
+  generateCode: Call<'code:generate'>;
   getLan: Call<'lan:get'>;
   setDeviceName: Call<'lan:setName'>;
   resetIdentity: Call<'lan:resetIdentity'>;

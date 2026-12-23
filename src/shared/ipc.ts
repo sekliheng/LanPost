@@ -25,6 +25,8 @@ import {
 import { fileRefSchema, requestContentSchema } from './requests.ts';
 import { settingsSchema } from './settings.ts';
 import { savedTabsSchema } from './tabs.ts';
+import { codeTargetSchema } from './transfer/code.ts';
+import { reportEntrySchema } from './transfer/report.ts';
 
 const nothing = z.undefined();
 const noAnswer = z.void();
@@ -34,6 +36,8 @@ const byRoot = z.strictObject({ rootId: z.uuid() });
 const byPeer = z.strictObject({ peerId: z.uuid() });
 const withRole = z.strictObject({ rootId: z.uuid(), role: roleSchema });
 const byRootAndPeer = z.strictObject({ rootId: z.uuid(), peerId: z.uuid() });
+
+const report = z.array(reportEntrySchema);
 
 const oauthInput = { auth: oauth2Schema, projectId: z.uuid().nullable() };
 
@@ -50,6 +54,29 @@ export const webLinkSchema = z
   .url({ protocol: /^https?$/ })
   .max(4_000)
   .transform((url) => new URL(url).href);
+
+/** What is in a file that was chosen for import. Nothing is saved yet. */
+export const importPreviewSchema = z.object({
+  importId: z.uuid(),
+  kind: z.enum(['project', 'environment', 'globals']),
+  /** Such as "Postman collection". */
+  format: z.string(),
+  fileName: z.string(),
+  name: z.string(),
+  counts: z.object({
+    folders: z.number(),
+    requests: z.number(),
+    examples: z.number(),
+    environments: z.number(),
+    documents: z.number(),
+    variables: z.number(),
+  }),
+  report,
+});
+export type ImportPreview = z.infer<typeof importPreviewSchema>;
+
+export const exportFormatSchema = z.enum(['backup', 'postman', 'docs']);
+export type ExportFormat = z.infer<typeof exportFormatSchema>;
 
 export const appInfoSchema = z.object({
   version: z.string(),
@@ -181,12 +208,50 @@ export const ipcContract = {
   'files:known': { input: z.array(z.uuid()), output: z.array(z.uuid()) },
 
   'clipboard:write': {
-    input: z.strictObject({ text: z.string().max(10_000) }),
+    input: z.strictObject({ text: z.string().max(20_000_000) }),
     output: noAnswer,
   },
 
   /** Opens a web address in the user's browser. */
   'links:open': { input: z.strictObject({ url: webLinkSchema }), output: noAnswer },
+
+  /** Asks for a file and reads it. Null if the user cancelled. */
+  'import:choose': { input: nothing, output: importPreviewSchema.nullable() },
+  'import:confirm': {
+    input: z.strictObject({
+      importId: z.uuid(),
+      workspaceId: z.uuid(),
+      /** Where an environment goes. */
+      projectId: z.uuid().nullable(),
+    }),
+    output: z.object({
+      item: recordRefSchema.nullable(),
+      /** Global variables that were added turned off, because their name was taken. */
+      turnedOff: z.number().int(),
+    }),
+  },
+  'import:forget': { input: z.strictObject({ importId: z.uuid() }), output: noAnswer },
+  /** Asks where to save. Null if the user cancelled. */
+  'export:project': {
+    input: z.strictObject({
+      projectId: z.uuid(),
+      format: exportFormatSchema,
+      withSecrets: z.boolean(),
+    }),
+    output: z.object({ fileName: z.string(), report }).nullable(),
+  },
+  /** API docs as one HTML page, without secrets. */
+  'docs:get': { input: z.strictObject({ projectId: z.uuid() }), output: z.string() },
+  'code:generate': {
+    input: z.strictObject({
+      requestId: z.uuid().nullable(),
+      projectId: z.uuid().nullable(),
+      request: requestContentSchema,
+      target: codeTargetSchema,
+      withSecrets: z.boolean(),
+    }),
+    output: z.object({ code: z.string(), notes: z.array(z.string()) }),
+  },
 
   'lan:get': { input: nothing, output: lanStateSchema },
   'lan:setName': { input: z.strictObject({ name: deviceNameSchema }), output: noAnswer },
@@ -269,6 +334,7 @@ export const commandSchema = z.enum([
   'new-workspace',
   'new-project',
   'new-tab',
+  'import',
   'close-tab',
   'save',
   'send',

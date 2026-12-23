@@ -41,6 +41,8 @@ export function installMenu(send: (command: Command) => void): void {
           command('New Project…', 'new-project'),
           command('New Workspace…', 'new-workspace'),
           line,
+          command('Import…', 'import'),
+          line,
           command('Save', 'save', 'CmdOrCtrl+S'),
           command('Close Tab', 'close-tab', 'CmdOrCtrl+W'),
           ...(isMac ? [] : [line, settings, line, { role: 'quit' } as Item]),

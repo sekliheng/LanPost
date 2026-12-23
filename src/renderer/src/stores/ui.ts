@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import type { Cookie } from '../../../shared/cookies.ts';
+import type { ExportFormat } from '../../../shared/ipc.ts';
 import type { RequestRecord } from '../../../shared/records.ts';
 
 export interface Notice {
@@ -48,6 +49,10 @@ export type OpenDialog =
   /** Puts a copy of a document, or the unsaved text of a tab, in one of our projects. */
   | { kind: 'save-document'; documentId: string | null; tabId: string | null; then?: () => void }
   | { kind: 'share'; rootId: string }
+  | { kind: 'import' }
+  | { kind: 'export'; projectId: string; format?: ExportFormat }
+  /** Shows the request of a tab as code. */
+  | { kind: 'code'; tabId: string }
   | { kind: 'pick-request'; projectId: string; choose: (request: RequestRecord) => void }
   /** `cookie` is null for a new one. */
   | { kind: 'cookie'; workspaceId: string; cookie: Cookie | null }

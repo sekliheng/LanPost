@@ -6,18 +6,21 @@ const sqlite = 'node_modules/better-sqlite3';
 // broken by setting fuses. An ad hoc app cannot use the hardened runtime, which needs a team ID.
 const hasCertificate = Boolean(process.env.CSC_LINK || process.env.CSC_NAME);
 
+// Repeated for each system below: a list with only exclusions would add the whole project.
+const appFiles = [
+  'out/**',
+  'package.json',
+  `!${sqlite}/{deps,src,binding.gyp}`,
+  `!${sqlite}/prebuilds/linux*`,
+];
+
 /** @type {import('electron-builder').Configuration} */
 export default {
   // Must not change: macOS ties keychain and local network permission to it.
   appId: 'app.lanpost.desktop',
   productName: APP_NAME,
   directories: { output: 'dist', buildResources: 'build' },
-  files: [
-    'out/**',
-    'package.json',
-    `!${sqlite}/{deps,src,binding.gyp}`,
-    `!${sqlite}/prebuilds/linux*`,
-  ],
+  files: appFiles,
   asarUnpack: ['**/*.node'],
   // better-sqlite3 ships ready-made binaries that work in any Electron version.
   npmRebuild: false,
@@ -39,7 +42,7 @@ export default {
     },
     hardenedRuntime: hasCertificate,
     ...(hasCertificate ? {} : { identity: '-' }),
-    files: [`!${sqlite}/prebuilds/win32*`],
+    files: [...appFiles, `!${sqlite}/prebuilds/win32*`],
   },
-  win: { target: 'nsis', files: [`!${sqlite}/prebuilds/darwin*`] },
+  win: { target: 'nsis', files: [...appFiles, `!${sqlite}/prebuilds/darwin*`] },
 };

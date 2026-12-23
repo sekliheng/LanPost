@@ -11,6 +11,9 @@ import {
   type RequestContent,
 } from '../../../shared/requests.ts';
 import type { Tab as SavedTab, TabKind } from '../../../shared/tabs.ts';
+import { readCurl } from '../../../shared/transfer/curl.ts';
+import { Report, type ReportEntry } from '../../../shared/transfer/report.ts';
+import type { Secrets } from '../../../shared/transfer/tree.ts';
 import type { Settings } from '../../../shared/settings.ts';
 import { logExchanges } from '../stores/console.ts';
 import { activeWorkspace, getReady, inOrder, useData, type Ready } from '../stores/data.ts';
@@ -422,6 +425,38 @@ function currentProject(): string | null {
 export const openUnsaved = (content: RequestContent, projectId = currentProject()) =>
   openTab(newTab({ draft: content, projectId }));
 
+/** Reads a cURL command. Its password or token goes straight to encrypted storage. */
+async function requestFromCurl(text: string) {
+  const secrets: Secrets = new Map();
+  const report = new Report();
+  const request = readCurl(text, secrets, report);
+  for (const [secretId, value] of secrets) await unwrap(api.setSecret({ secretId, value }));
+  return { request, report: report.entries() };
+}
+
+/** Opens a cURL command as a new request, and returns what was left out. */
+export async function importCurl(text: string): Promise<ReportEntry[]> {
+  const { request, report } = await requestFromCurl(text);
+  openUnsaved(request);
+  return report;
+}
+
+/** Fills an empty tab. A request that is already there is not replaced. */
+export const pasteCurl = (tabId: string, text: string) =>
+  attempt(async () => {
+    const { request, report } = await requestFromCurl(text);
+    const tab = getTab(tabId);
+    const isEmpty = tab?.recordId === null && tabContent(tab, undefined).url.trim() === '';
+    if (isEmpty) editRequest(tabId, request);
+    else openUnsaved(request);
+    const notes = report.map(({ message, places }) =>
+      places.length > 0 ? `${message} (${places.join(', ')})` : message,
+    );
+    if (!isEmpty) notes.unshift('The cURL command is in a new tab.');
+    if (report.length > 0) notify({ tone: 'info', message: `Imported. ${notes.join(' ')}` });
+    else if (!isEmpty) notify({ tone: 'info', message: notes.join(' ') });
+  });
+
 export const setTabProject = (tabId: string, projectId: string | null) =>
   updateTab(tabId, { projectId });
 
@@ -625,6 +660,7 @@ async function loadTabs(workspaceId: string): Promise<void> {
     const id = recordId ?? '';
     if (kind === 'settings' || kind === 'globals') return true;
     if (kind === 'cookies' || kind === 'network') return true;
+    if (kind === 'docs') return ready.projects.has(id);
     if (kind === 'activity') return ready.projects.has(id) || ready.documents.has(id);
     return ready[`${kind}s`].has(id);
   };
@@ -789,6 +825,8 @@ export function runCommand(command: Command): void {
       return createWorkspace();
     case 'new-project':
       return createProject();
+    case 'import':
+      return openDialog({ kind: 'import' });
     case 'new-tab':
       return openUnsaved(emptyRequest());
     case 'close-tab':

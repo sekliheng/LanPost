@@ -95,6 +95,7 @@ export function projectOfTab({ kind, recordId, projectId }: Tab): string | null 
     folder: () => folders.get(id)?.projectId,
     document: () => documents.get(id)?.projectId,
     activity: () => id,
+    docs: () => id,
     environment: () => environments.get(id)?.projectId,
     globals: () => null,
     cookies: () => null,

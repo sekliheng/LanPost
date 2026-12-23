@@ -16,3 +16,6 @@ export const DEVELOPMENT_NAME = `${INTERNAL_NAME}-dev`;
 /** Scheme that serves the UI in the built app, so it does not run from file://. */
 export const UI_SCHEME = 'lanpost-ui';
 export const UI_ORIGIN = `${UI_SCHEME}://app`;
+
+/** Marks a project backup file. Older files must stay readable, so it never changes. */
+export const BACKUP_FORMAT = 'lanpost-project-backup';

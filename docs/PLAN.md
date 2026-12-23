@@ -179,12 +179,12 @@ Shares projects. Single documents follow in phase 5, when documents exist.
 
 ### Phase 6: Import, export and docs
 
-- [ ] Import Postman v2.1 collections and environments, OpenAPI 3.x, cURL paste
-- [ ] Import report listing everything skipped or changed
-- [ ] Export Postman v2.1 and full project backup, without secrets by default and with a warning if included
-- [ ] Restore a project backup
-- [ ] Code for cURL, fetch, Axios, Python requests, Go and PHP
-- [ ] Generated API docs, exported as one HTML file
+- [x] Import Postman v2.1 collections and environments, OpenAPI 3.x, cURL paste
+- [x] Import report listing everything skipped or changed
+- [x] Export Postman v2.1 and full project backup, without secrets by default and with a warning if included
+- [x] Restore a project backup
+- [x] Code for cURL, fetch, Axios, Python requests, Go and PHP
+- [x] Generated API docs, exported as one HTML file
 
 Imported scripts are kept and listed in the report as "not run until scripts are supported" until phase 7.
 

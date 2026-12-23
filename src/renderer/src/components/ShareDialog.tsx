@@ -1,12 +1,11 @@
-import { AlertTriangle } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { Invite, Role } from '../../../shared/lan.ts';
-import type { FoundSecret } from '../../../shared/ipc.ts';
-import { attempt, copyText, openPage, openRecord, updateSettings } from '../lib/actions.ts';
-import { api, messageOf, unwrap } from '../lib/api.ts';
+import { attempt, copyText, openPage, updateSettings } from '../lib/actions.ts';
+import { api, unwrap } from '../lib/api.ts';
 import { describePeer, useIsShared } from '../lib/sharing.ts';
 import { useReady } from '../stores/data.ts';
 import { closeDialog } from '../stores/ui.ts';
+import { SecretWarnings } from './SecretWarnings.tsx';
 import { RoleHelp, RoleSelect } from './RoleSelect.tsx';
 import { Button, inputStyle, Modal } from './ui.tsx';
 
@@ -25,7 +24,11 @@ export function ShareDialog({ rootId }: { rootId: string }) {
   return (
     <Modal title={`Share “${root.name}” on the local network`} onClose={closeDialog} size="wide">
       <div className="max-h-[60vh] space-y-4 overflow-y-auto">
-        <SecretWarnings rootId={rootId} what={what} />
+        <SecretWarnings
+          rootId={rootId}
+          what={what}
+          advice="Others will see them. To keep a value private, put it in a secret variable or in the auth settings."
+        />
         {isParentShared && (
           <p>
             This document is in “{parent?.name}”, which is shared as well. People with access to
@@ -118,64 +121,6 @@ function TurnOn() {
         {status === 'starting' ? 'Turning on…' : 'Turn on LAN sharing'}
       </Button>
     </div>
-  );
-}
-
-function SecretWarnings({ rootId, what }: { rootId: string; what: string }) {
-  const [found, setFound] = useState<FoundSecret[]>([]);
-  const [error, setError] = useState<string>();
-  useEffect(() => {
-    let isCurrent = true;
-    unwrap(api.findSecrets({ rootId })).then(
-      (list) => isCurrent && setFound(list),
-      (cause: unknown) => isCurrent && setError(messageOf(cause)),
-    );
-    return () => {
-      isCurrent = false;
-    };
-  }, [rootId]);
-  if (error) {
-    return (
-      <p role="alert" className="text-danger">
-        This {what} could not be checked for secrets. {error}
-      </p>
-    );
-  }
-  if (found.length === 0) return null;
-  return (
-    <section
-      aria-label="Possible secrets"
-      className="rounded border border-danger/50 p-3 select-text"
-    >
-      <h3 className="flex items-center gap-1.5 font-semibold text-danger">
-        <AlertTriangle size={14} /> These places look like they hold a secret
-      </h3>
-      <p className="mt-1">
-        Others will see them. To keep a value private, put it in a secret variable or in the auth
-        settings.
-      </p>
-      <ul className="mt-2 max-h-40 space-y-1 overflow-y-auto">
-        {found.map(({ item, name, places }) => (
-          <li key={item.id}>
-            {item.type !== 'variable' ? (
-              <button
-                type="button"
-                className="font-medium underline"
-                onClick={() => {
-                  closeDialog();
-                  openRecord(item);
-                }}
-              >
-                {name}
-              </button>
-            ) : (
-              <span className="font-medium">Variable {name}</span>
-            )}
-            : {places.join(', ')}
-          </li>
-        ))}
-      </ul>
-    </section>
   );
 }
 

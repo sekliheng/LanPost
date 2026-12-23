@@ -50,13 +50,29 @@ export class LocalValues {
   }
 
   async #encrypt(recordId: string, field: string, value: string): Promise<void> {
+    await this.#requireEncryption();
+    this.#write(recordId, field, 'secret', null, await this.#encryptor.encrypt(value));
+  }
+
+  async #requireEncryption(): Promise<void> {
     if (!(await this.#encryptor.isAvailable())) {
       throw new AppError(
         'not_allowed',
         'This was not saved, because your system’s secure storage is not available. Unlock your keychain, then try again.',
       );
     }
-    this.#write(recordId, field, 'secret', null, await this.#encryptor.encrypt(value));
+  }
+
+  /** Encrypts without saving, so that records and their secrets can be saved together. */
+  async seal<K>(values: ReadonlyMap<K, string>): Promise<Map<K, Buffer>> {
+    const sealed = new Map<K, Buffer>();
+    if (values.size > 0) await this.#requireEncryption();
+    for (const [key, value] of values) sealed.set(key, await this.#encryptor.encrypt(value));
+    return sealed;
+  }
+
+  putSealed(recordId: string, field: string, data: Buffer): void {
+    this.#write(recordId, field, 'secret', null, data);
   }
 
   /** Waits for changes that are still being saved. */

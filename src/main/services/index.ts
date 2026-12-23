@@ -12,6 +12,7 @@ import { PeerService } from './peers.ts';
 import { SharedProjects } from './sharedProjects.ts';
 import { SettingsService } from './settings.ts';
 import { TabService } from './tabs.ts';
+import { TransferService } from './transfer.ts';
 import { VariableService } from './variables.ts';
 import { WorkspaceService } from './workspaces.ts';
 
@@ -30,6 +31,7 @@ export interface Services {
   history: HistoryService;
   peers: PeerService;
   sharedProjects: SharedProjects;
+  transfer: TransferService;
 }
 
 export function createServices(db: Db, encryptor: Encryptor): Services {
@@ -57,5 +59,6 @@ export function createServices(db: Db, encryptor: Encryptor): Services {
     history: new HistoryService(db, events),
     peers: new PeerService(db, encryptor, localActor.deviceId),
     sharedProjects: new SharedProjects(db, records, localValues),
+    transfer: new TransferService(db, records, library, localValues),
   };
 }

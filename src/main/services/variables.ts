@@ -148,13 +148,19 @@ export class VariableService {
   }
 
   /** The variables a request can use, with secrets decrypted. Must not leave main. */
-  async setFor(projectId: string | null, environmentId: string | null): Promise<VariableSet> {
+  async setFor(
+    projectId: string | null,
+    environmentId: string | null,
+    withSecrets = true,
+  ): Promise<VariableSet> {
     const all = this.#records.list(variableType);
     const variables = variablesInScope(all, { projectId, environmentId });
     const values = new Map<string, string | undefined>();
     for (const { id, isSecret, value } of variables) {
       const own = isSecret
-        ? await this.#local.getSecret(id, LOCAL_FIELD)
+        ? withSecrets
+          ? await this.#local.getSecret(id, LOCAL_FIELD)
+          : undefined
         : this.#local.getPlain(id, LOCAL_FIELD);
       values.set(id, own ?? (isSecret ? undefined : value));
     }

@@ -3,6 +3,7 @@ import {
   ChevronRight,
   ChevronsUpDown,
   FileText,
+  FileUp,
   Folder,
   FolderOpen,
   Library,
@@ -40,7 +41,7 @@ import { buildTree, canDrop, isSameKind, SHARED_GROUP, type TreeItem } from '../
 import { useSize } from '../lib/useSize.ts';
 import { activeWorkspace, getReady, inOrder, useReady } from '../stores/data.ts';
 import { useTabs } from '../stores/tabs.ts';
-import { useUi } from '../stores/ui.ts';
+import { openDialog, useUi } from '../stores/ui.ts';
 import { Viewers } from './People.tsx';
 import {
   Button,
@@ -135,6 +136,12 @@ function entriesFor(item: TreeItem, sharedIds: ReadonlySet<string>): MenuEntry[]
         ? [{ label: 'Activity', run: () => openActivity(id) }]
         : []),
     ],
+    type === 'project'
+      ? [
+          { label: 'API docs', run: () => openPage('docs', id) },
+          { label: 'Export…', run: () => openDialog({ kind: 'export', projectId: id }) },
+        ]
+      : [],
     [
       ...(isRoot ? [{ label: `Leave ${type}…`, danger: true, run: () => leaveRoot(id) }] : []),
       ...(canChange && !isRoot
@@ -195,11 +202,19 @@ export function ProjectSidebar() {
         <IconButton label="New project" onClick={createProject}>
           <Plus size={15} />
         </IconButton>
+        <IconButton label="Import" onClick={() => openDialog({ kind: 'import' })}>
+          <FileUp size={14} />
+        </IconButton>
       </div>
       {items.length === 0 ? (
         <div className="px-4 py-6 text-center text-muted">
           <p className="mb-3">Projects hold your requests, in folders if you like.</p>
-          <Button onClick={createProject}>Create a project</Button>
+          <div className="flex flex-col items-center gap-2">
+            <Button onClick={createProject}>Create a project</Button>
+            <Button variant="quiet" onClick={() => openDialog({ kind: 'import' })}>
+              Import one
+            </Button>
+          </div>
         </div>
       ) : (
         <RightClickMenu entries={menuItem ? entriesFor(menuItem, sharedIds) : []}>

@@ -13,6 +13,7 @@ import { CookiesPage } from './CookiesPage.tsx';
 import { EnvironmentPicker } from './EnvironmentPicker.tsx';
 import { EnvironmentPage, FolderPage, GlobalsPage, ProjectPage } from './ItemPages.tsx';
 import { ActivityPage } from './ActivityPage.tsx';
+import { DocsPage } from './DocsPage.tsx';
 import { DocumentTab } from './DocumentTab.tsx';
 import { ExampleTab } from './ExampleTab.tsx';
 import { SharedStatus } from './SharedStatus.tsx';
@@ -63,6 +64,7 @@ export function TabArea() {
           {tab.kind === 'environment' && <EnvironmentPage id={tab.recordId ?? ''} />}
           {tab.kind === 'example' && <ExampleTab id={tab.recordId ?? ''} />}
           {tab.kind === 'activity' && <ActivityPage rootId={tab.recordId ?? ''} />}
+          {tab.kind === 'docs' && <DocsPage projectId={tab.recordId ?? ''} />}
           {tab.kind === 'document' && <DocumentTab tab={tab} />}
           {tab.kind === 'request' && <RequestTab tab={tab} />}
         </Tabs.Content>
@@ -112,6 +114,7 @@ function TabHandle({ tab, isActive }: { tab: Tab; isActive: boolean }) {
     if (kind === 'cookies') return 'Cookies';
     if (kind === 'network') return 'Network';
     if (kind === 'globals') return 'Global variables';
+    if (kind === 'docs') return `API docs of ${nameOfRoot(tab.recordId ?? '', s)}`;
     if (kind === 'activity') return `Activity in ${nameOfRoot(tab.recordId ?? '', s)}`;
     return kind === 'request'
       ? ''

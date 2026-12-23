@@ -11,6 +11,8 @@ export const tabSchema = z.object({
     'document',
     /** Who changed what. The record is the project or document. */
     'activity',
+    /** Generated API docs of a project. */
+    'docs',
     'environment',
     'globals',
     'cookies',

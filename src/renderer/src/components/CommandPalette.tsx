@@ -14,6 +14,7 @@ const commands: [Command, string][] = [
   ['new-tab', 'New request'],
   ['new-project', 'New project'],
   ['new-workspace', 'New workspace'],
+  ['import', 'Import a file or cURL command'],
   ['send', 'Send request'],
   ['save', 'Save'],
   ['close-tab', 'Close tab'],

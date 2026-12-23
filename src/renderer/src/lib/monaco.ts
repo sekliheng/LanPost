@@ -2,10 +2,14 @@ import * as monaco from 'monaco-editor/editor/editor.api.js';
 // All features, before the first editor is made. JSON support loads them later anyway, and
 // features added to an editor service that already exists fail.
 import 'monaco-editor/features/register.all.js';
+import 'monaco-editor/languages/definitions/go/register.js';
 import 'monaco-editor/languages/definitions/graphql/register.js';
 import 'monaco-editor/languages/definitions/html/register.js';
 import 'monaco-editor/languages/definitions/javascript/register.js';
 import 'monaco-editor/languages/definitions/markdown/register.js';
+import 'monaco-editor/languages/definitions/php/register.js';
+import 'monaco-editor/languages/definitions/python/register.js';
+import 'monaco-editor/languages/definitions/shell/register.js';
 import 'monaco-editor/languages/definitions/xml/register.js';
 import 'monaco-editor/languages/features/json/register.js';
 import EditorWorker from 'monaco-editor/editor/editor.worker.js?worker';

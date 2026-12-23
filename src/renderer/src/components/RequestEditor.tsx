@@ -1,3 +1,4 @@
+import { Code } from 'lucide-react';
 import { Tabs } from 'radix-ui';
 import { commonHeaders, commonHeaderValues } from '../../../shared/headers.ts';
 import {
@@ -9,10 +10,12 @@ import {
   type RequestContent,
 } from '../../../shared/requests.ts';
 import { paramsFromUrl, pathVariablesFromUrl, urlWithParams } from '../../../shared/url.ts';
+import { isCurl } from '../../../shared/transfer/curl.ts';
 import { formatJson, isJson } from '../../../shared/format.ts';
 import type { RequestRecord } from '../../../shared/records.ts';
 import type { Tab } from '../../../shared/tabs.ts';
-import { cancel, editRequest, saveTab, send, shortcutText } from '../lib/actions.ts';
+import { cancel, editRequest, pasteCurl, saveTab, send, shortcutText } from '../lib/actions.ts';
+import { openDialog } from '../stores/ui.ts';
 import { useTabMemory } from '../lib/useTabMemory.ts';
 import { projectOfTab } from '../lib/variables.ts';
 import { AuthEditor } from './AuthEditor.tsx';
@@ -73,6 +76,12 @@ export function UrlBar({
             });
           }}
           boxClassName="flex-1"
+          onPaste={(event) => {
+            const text = event.clipboardData.getData('text');
+            if (!isCurl(text)) return;
+            event.preventDefault();
+            pasteCurl(tabId, text);
+          }}
           className={`${inputStyle} h-8 rounded-l-none font-mono text-xs`}
         />
       </div>
@@ -90,6 +99,15 @@ export function UrlBar({
       <Tooltip label={`Save (${shortcutText('save')})`}>
         <Button className="h-8" disabled={!canSave} onClick={() => saveTab(tabId)}>
           {isCopy ? 'Save a copy…' : 'Save'}
+        </Button>
+      </Tooltip>
+      <Tooltip label="Show as code">
+        <Button
+          className="h-8 px-2"
+          aria-label="Show as code"
+          onClick={() => openDialog({ kind: 'code', tabId })}
+        >
+          <Code size={15} />
         </Button>
       </Tooltip>
     </form>
