@@ -1,5 +1,5 @@
 import { Popover } from 'radix-ui';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ComponentProps, MouseEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { dynamicDescriptions } from '../../../shared/variables.ts';
@@ -44,6 +44,8 @@ export function Autocomplete({
   const variables = useVariables();
   const input = useRef<HTMLInputElement>(null);
   const marks = useRef<HTMLSpanElement>(null);
+  /** Where the cursor goes once a chosen name is in the field. */
+  const nextCaret = useRef<number>(undefined);
   const [isOpen, setOpen] = useState(false);
   const [isTyping, setTyping] = useState(false);
   const [selected, setSelected] = useState(-1);
@@ -88,6 +90,13 @@ export function Autocomplete({
   };
   useEffect(alignMarks, [value]);
 
+  // Before the next key is handled, or the cursor would jump back while someone types on.
+  useLayoutEffect(() => {
+    if (nextCaret.current === undefined) return;
+    input.current?.setSelectionRange(nextCaret.current, nextCaret.current);
+    nextCaret.current = undefined;
+  });
+
   const close = () => {
     setOpen(false);
     setTyping(false);
@@ -99,7 +108,7 @@ export function Autocomplete({
     } else {
       const before = `${value.slice(0, caret - started.length)}${text}}}`;
       onValueChange(before + value.slice(caret).replace(/^\s*\}\}/, ''));
-      requestAnimationFrame(() => input.current?.setSelectionRange(before.length, before.length));
+      nextCaret.current = before.length;
     }
     close();
   };

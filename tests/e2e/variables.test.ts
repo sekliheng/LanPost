@@ -28,6 +28,24 @@ async function addEnvironment(page: Page, name: string) {
   await expect(page.getByRole('heading', { name })).toBeVisible();
 }
 
+test('keeps the cursor in place after a suggestion, however slow the computer', async ({
+  launch,
+}) => {
+  const { page } = await launch();
+  await page.keyboard.press(`${modifier}+t`);
+  // Frames come late, as on a busy computer.
+  await page.evaluate(() => {
+    window.requestAnimationFrame = (callback) =>
+      window.setTimeout(() => callback(performance.now()), 200);
+  });
+  await url(page).pressSequentially('http://localhost/{{$gu/end');
+  for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowLeft');
+  await page.keyboard.type('i');
+  await page.keyboard.press('Enter');
+  await url(page).pressSequentially('/abcdef', { delay: 60 });
+  await expect(url(page)).toHaveValue('http://localhost/{{$guid}}/abcdef/end');
+});
+
 test('switches environments, and shows and flags variables', async ({ launch, serve }) => {
   const addresses = await Promise.all(
     ['dev', 'live'].map((name) =>

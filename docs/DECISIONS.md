@@ -182,3 +182,7 @@ The plan is in `docs/PLAN-REALTIME.md`.
 
 133. **The app looks for updates only when someone clicks Check for updates.** It asks GitHub for the newest release of `REPOSITORY`, with the user's proxy and certificates, and sends only its name and version. It never checks by itself.
 134. **It opens the download page instead of installing the update.** Installing by itself needs signed builds on macOS, and a downloaded program would have to be verified.
+
+## Tests on GitHub
+
+135. **`test:e2e` loads Electron once before the tests.** Electron downloads its program when it is first used. Two tests that start together would both do that, and one would find it half unpacked.

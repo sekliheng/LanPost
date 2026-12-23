@@ -77,7 +77,7 @@
     "lint": "eslint . && prettier --check .",
     "format": "prettier --write .",
     "test": "vitest run",
-    "test:e2e": "npm run build && playwright test",
+    "test:e2e": "npm run build && node -e \"require('electron')\" && playwright test",
     "dist": "npm run build && electron-builder --config electron-builder.config.mjs --publish never",
     "typecheck:e2e": "tsc --noEmit -p tsconfig.e2e.json",
     "package": "npm run build && electron-builder --config electron-builder.config.mjs --dir --publish never",
