@@ -1,0 +1,5 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": { "lib": ["ES2024"], "types": ["node", "electron-vite/node"] },
+  "include": ["src/main", "src/preload", "src/shared", "tests/integration", "*.config.ts"]
+}

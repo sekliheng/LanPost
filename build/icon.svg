@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- Two machines facing each other, passing a message straight across. -->
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="#0b4f4c"/>
+  <g fill="none" stroke-width="76" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M430 300 H300 V724 H430" stroke="#f2f7f5"/>
+    <path d="M594 300 H724 V724 H594" stroke="#7fd6c9"/>
+  </g>
+  <circle cx="430" cy="512" r="46" fill="#f2f7f5"/>
+  <circle cx="594" cy="512" r="46" fill="#7fd6c9"/>
+</svg>

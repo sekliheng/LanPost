@@ -1,0 +1,64 @@
+import { join } from 'node:path';
+import { BrowserWindow, nativeTheme, screen } from 'electron';
+import { APP_NAME, UI_ORIGIN } from '../shared/app.ts';
+import { devServerUrl } from './security.ts';
+import type { SettingsService, WindowState } from './services/settings.ts';
+
+const DEFAULT_SIZE = { width: 1280, height: 800 };
+const MIN_SIZE = { width: 800, height: 500 };
+
+/** True if enough of the title bar is on a connected screen to grab it. */
+function isReachable(state: WindowState): boolean {
+  return screen.getAllDisplays().some(({ workArea }) => {
+    const overlap =
+      Math.min(state.x + state.width, workArea.x + workArea.width) - Math.max(state.x, workArea.x);
+    return overlap >= 100 && state.y >= workArea.y && state.y < workArea.y + workArea.height - 40;
+  });
+}
+
+export function createWindow(settings: SettingsService): BrowserWindow {
+  const saved = settings.getWindowState();
+  const size = saved ? { width: saved.width, height: saved.height } : DEFAULT_SIZE;
+  const position = saved && isReachable(saved) ? { x: saved.x, y: saved.y } : {};
+
+  const window = new BrowserWindow({
+    ...size,
+    ...position,
+    minWidth: MIN_SIZE.width,
+    minHeight: MIN_SIZE.height,
+    title: APP_NAME,
+    show: false,
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#15191c' : '#ffffff',
+    titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
+    webPreferences: {
+      preload: join(import.meta.dirname, '../preload/index.cjs'),
+      contextIsolation: true,
+      sandbox: true,
+      nodeIntegration: false,
+      webviewTag: false,
+      // Chromium downloads dictionaries from the internet on Windows.
+      spellcheck: false,
+    },
+  });
+  if (saved?.maximized) window.maximize();
+  window.once('ready-to-show', () => window.show());
+
+  const saveState = () => {
+    if (window.isDestroyed()) return;
+    settings.setWindowState({ ...window.getNormalBounds(), maximized: window.isMaximized() });
+  };
+  let timer: NodeJS.Timeout | undefined;
+  const saveSoon = () => {
+    clearTimeout(timer);
+    timer = setTimeout(saveState, 400);
+  };
+  window.on('resize', saveSoon);
+  window.on('move', saveSoon);
+  window.on('close', () => {
+    clearTimeout(timer);
+    saveState();
+  });
+
+  void window.loadURL(devServerUrl ?? `${UI_ORIGIN}/index.html`);
+  return window;
+}
