@@ -36,7 +36,7 @@ async function run(target: CodeTarget, changes: Partial<RequestContent>) {
   const { plain } = plainRequest(request, changes.auth ?? { type: 'none' }, text);
   const { code } = writeCode(target, plain);
   const folder = temporaryFolder();
-  writeFileSync(join(folder, `a "b".txt`), 'file text');
+  writeFileSync(join(folder, fileName), 'file text');
   const [program, file] = target === 'curl' ? ['bash', 'code.sh'] : [process.execPath, 'code.mjs'];
   writeFileSync(join(folder, file), code);
   const output = await new Promise<string>((resolve, reject) => {
@@ -54,6 +54,9 @@ async function run(target: CodeTarget, changes: Partial<RequestContent>) {
 
 // Windows has no Bash of its own, and the cURL code is for Bash.
 const targets: CodeTarget[] = process.platform === 'win32' ? ['fetch'] : ['curl', 'fetch'];
+
+/** Windows does not allow quotes in file names. */
+const fileName = process.platform === 'win32' ? 'a b.txt' : 'a "b".txt';
 
 describe.each(targets)('%s code', (target) => {
   it('sends text exactly as it is', async () => {
@@ -82,7 +85,7 @@ describe.each(targets)('%s code', (target) => {
   });
 
   it('sends forms and files', async () => {
-    const file = { fileId: crypto.randomUUID(), fileName: `/secret/folder/a "b".txt` };
+    const file = { fileId: crypto.randomUUID(), fileName: `/secret/folder/${fileName}` };
     const rows = [
       newFormRow('note', `@${nasty}`),
       { ...newFormRow('f'), kind: 'file' as const, file },

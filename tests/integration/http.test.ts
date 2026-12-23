@@ -50,8 +50,10 @@ function setUp() {
   );
   const addFile = (name: string, content: string | Buffer) => {
     const file = { fileId: crypto.randomUUID(), fileName: name };
-    writeFileSync(join(folder, name), content);
-    services.localValues.setFilePath(file.fileId, join(folder, name));
+    // Windows does not allow quotes in file names. The name that is sent is the one above.
+    const path = join(folder, name.replaceAll('"', ''));
+    writeFileSync(path, content);
+    services.localValues.setFilePath(file.fileId, path);
     return file;
   };
   const send = (

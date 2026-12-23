@@ -7,5 +7,6 @@ export default defineConfig({
   fullyParallel: true,
   workers: process.env['CI'] ? 2 : 4,
   forbidOnly: Boolean(process.env['CI']),
-  reporter: 'list',
+  // On GitHub, failures are also shown as notes on the run.
+  reporter: process.env['CI'] ? [['list'], ['github']] : 'list',
 });
