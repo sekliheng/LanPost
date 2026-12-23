@@ -1,47 +1,447 @@
-import type { Workspace } from '../../../shared/records.ts';
+import type { Command } from '../../../shared/ipc.ts';
+import type { RecordRef } from '../../../shared/records.ts';
+import {
+  changedFields,
+  contentOf,
+  emptyRequest,
+  type RequestContent,
+} from '../../../shared/requests.ts';
 import type { Settings } from '../../../shared/settings.ts';
-import { useUi } from '../stores/ui.ts';
+import { logExchanges } from '../stores/console.ts';
+import { activeWorkspace, getReady, inOrder, useData } from '../stores/data.ts';
+import {
+  activateTab,
+  getTab,
+  isUnsaved,
+  newTab,
+  openTab,
+  removeTabs,
+  savedTabs,
+  setResponse,
+  tabContent,
+  updateTab,
+  useTabs,
+  withEdit,
+} from '../stores/tabs.ts';
+import { closeDialog, notify, openDialog, useUi } from '../stores/ui.ts';
 import { api, messageOf, unwrap } from './api.ts';
+import { forgetTab } from './useTabMemory.ts';
 
-const { notify, openTab, closeTab } = useUi.getState();
-
-async function attempt(work: () => Promise<void>): Promise<void> {
-  try {
-    await work();
-  } catch (error) {
-    notify({ tone: 'error', message: messageOf(error) });
-  }
+/** Runs something the user asked for, and shows a message if it fails. */
+export function attempt(work: () => Promise<unknown>): void {
+  work().catch((error: unknown) => notify({ tone: 'error', message: messageOf(error) }));
 }
 
 export const updateSettings = (changes: Partial<Settings>) =>
-  attempt(async () => void (await unwrap(api.updateSettings(changes))));
+  attempt(() => unwrap(api.updateSettings(changes)));
 
-export const openWorkspace = (id: string) => openTab({ id, kind: 'workspace' });
+const askName = (
+  title: string,
+  confirm: string,
+  initial: string,
+  submit: (name: string) => Promise<void>,
+) => openDialog({ kind: 'name', title, confirm, initial, submit });
 
-/** Keeps the chosen workspace in step with the tab in front, however it got there. */
-export const followActiveTab = () =>
-  useUi.subscribe(({ tabs, activeTabId }, before) => {
-    if (activeTabId === before.activeTabId) return;
-    const tab = tabs.find((t) => t.id === activeTabId);
-    if (tab?.kind === 'workspace') void updateSettings({ activeWorkspaceId: tab.id });
+// Workspaces
+
+export const switchWorkspace = (id: string) => updateSettings({ activeWorkspaceId: id });
+
+export const createWorkspace = () =>
+  askName('New workspace', 'Create', '', async (name) => {
+    const { id } = await unwrap(api.createWorkspace({ name }));
+    switchWorkspace(id);
   });
 
-export const openSettings = () => openTab({ id: 'settings', kind: 'settings' });
+export function renameWorkspace(): void {
+  const { id, name } = activeWorkspace(getReady());
+  askName('Rename workspace', 'Rename', name, async (next) => {
+    await unwrap(api.renameWorkspace({ id, name: next }));
+  });
+}
 
-export const deleteWorkspace = (workspace: Workspace) =>
+export function deleteWorkspace(): void {
+  const { id, name } = activeWorkspace(getReady());
   attempt(async () => {
-    await unwrap(api.deleteWorkspace({ id: workspace.id }));
-    closeTab(workspace.id);
+    await unwrap(api.deleteWorkspace({ id }));
     notify({
       tone: 'info',
-      message: `Deleted “${workspace.name}”`,
+      message: `Deleted “${name}”`,
       action: {
         label: 'Undo',
         run: () =>
-          void attempt(async () => {
-            await unwrap(api.restoreWorkspace({ id: workspace.id }));
-            openWorkspace(workspace.id);
+          attempt(async () => {
+            await unwrap(api.restoreWorkspace({ id }));
+            switchWorkspace(id);
           }),
       },
     });
   });
+}
+
+// Projects, folders, requests and examples
+
+export const createProject = () =>
+  askName('New project', 'Create', '', async (name) => {
+    const workspaceId = activeWorkspace(getReady()).id;
+    await unwrap(api.createProject({ workspaceId, name }));
+    useUi.setState({ sidebarView: 'projects' });
+  });
+
+const placeIn = (parent: RecordRef) => {
+  const folder = getReady().folders.get(parent.id);
+  return folder
+    ? { projectId: folder.projectId, folderId: folder.id }
+    : { projectId: parent.id, folderId: null };
+};
+
+export const createFolder = (parent: RecordRef) =>
+  askName('New folder', 'Create', '', async (name) => {
+    const { projectId, folderId } = placeIn(parent);
+    const { id } = await unwrap(api.createFolder({ projectId, parentId: folderId, name }));
+    useUi.setState({ revealed: id });
+  });
+
+export const createRequest = (parent: RecordRef) =>
+  attempt(async () => {
+    const place = { ...placeIn(parent), name: 'New request', content: emptyRequest() };
+    const { id } = await unwrap(api.createRequest(place));
+    useUi.setState({ revealed: id });
+    openRecord({ type: 'request', id });
+  });
+
+export const renameItem = (item: RecordRef, name: string) =>
+  askName(`Rename ${item.type}`, 'Rename', name, async (next) => {
+    await unwrap(api.renameItem({ item, name: next }));
+  });
+
+export const duplicateItem = (item: RecordRef) =>
+  attempt(async () => {
+    const copy = await unwrap(api.duplicateItem(item));
+    useUi.setState({ revealed: copy.id });
+    openRecord(copy);
+  });
+
+export const deleteItem = (item: RecordRef, name: string) =>
+  attempt(async () => {
+    const deleted = await unwrap(api.deleteItem(item));
+    const ids = new Set(deleted.map((ref) => ref.id));
+    // Tabs with unsaved edits stay open, so nothing typed is lost.
+    const closing = useTabs
+      .getState()
+      .tabs.filter((tab) => tab.recordId !== null && ids.has(tab.recordId) && !isUnsaved(tab));
+    removeTabs(closing.map((tab) => tab.id));
+    notify({
+      tone: 'info',
+      message: `Deleted “${name}”`,
+      action: {
+        label: 'Undo',
+        run: () =>
+          attempt(async () => {
+            await unwrap(api.restoreItems(deleted));
+            useTabs.setState(({ tabs }) => ({
+              tabs: [...tabs, ...closing.filter((c) => !tabs.some((t) => t.id === c.id))],
+            }));
+          }),
+      },
+    });
+  });
+
+export const moveItem = (item: RecordRef, parent: RecordRef | null, beforeId: string | null) =>
+  attempt(() => unwrap(api.moveItem({ item, parent, beforeId })));
+
+// Tabs
+
+/** Shows a request or example. Projects and folders have nothing to show yet. */
+export function openRecord({ type, id }: RecordRef): void {
+  if (type === 'request' || type === 'example') openTab(newTab({ kind: type, recordId: id }));
+}
+
+export const openSettings = () => openTab(newTab({ kind: 'settings' }));
+
+export const openUnsaved = (content: RequestContent) => openTab(newTab({ draft: content }));
+
+export function closeTab(id: string): void {
+  const tab = getTab(id);
+  if (!tab) return;
+  if (isUnsaved(tab)) openDialog({ kind: 'close-tab', tabId: id });
+  else discardTab(id);
+}
+
+export function discardTab(id: string): void {
+  cancel(id);
+  removeTabs([id]);
+  forgetTab(id);
+  attempt(() => unwrap(api.releaseResponse({ tabId: id })));
+}
+
+const recordOf = (tab: { recordId: string | null }) => getReady().requests.get(tab.recordId ?? '');
+
+export function editRequest(tabId: string, changes: Partial<RequestContent>): void {
+  const tab = getTab(tabId);
+  if (tab) updateTab(tabId, withEdit(tab, recordOf(tab), changes));
+}
+
+/** Saves the edits in a tab. Asks for a name and place if the request is new. */
+export function saveTab(tabId: string, then?: () => void): void {
+  const tab = getTab(tabId);
+  if (tab?.kind !== 'request') return;
+  const record = recordOf(tab);
+  if (!record) {
+    openDialog({ kind: 'save-request', tabId, ...(then && { then }) });
+    return;
+  }
+  const { draft } = tab;
+  if (!draft) return;
+  attempt(async () => {
+    const fields = changedFields(contentOf(record), draft);
+    const changes = Object.fromEntries(fields.map((field) => [field, draft[field]]));
+    await unwrap(api.updateRequest({ id: record.id, changes }));
+    settleDraft(tabId, draft);
+    then?.();
+  });
+}
+
+export async function saveNewRequest(
+  tabId: string,
+  name: string,
+  place: { projectId: string; folderId: string | null },
+): Promise<void> {
+  const tab = getTab(tabId);
+  if (!tab) return;
+  const content = tabContent(tab, undefined);
+  const { id } = await unwrap(api.createRequest({ ...place, name, content }));
+  updateTab(tabId, { recordId: id });
+  useUi.setState({ revealed: id });
+  settleDraft(tabId, content);
+}
+
+/** Clears the draft, unless more was typed while it was being saved. */
+function settleDraft(tabId: string, saved: RequestContent): void {
+  const tab = getTab(tabId);
+  if (!tab?.draft) return;
+  const isSame = changedFields(saved, tab.draft).length === 0;
+  const revision = recordOf(tab)?.revision ?? null;
+  updateTab(
+    tabId,
+    isSame ? { draft: null, draftBaseRevision: null } : { draftBaseRevision: revision },
+  );
+}
+
+let saveTimer: ReturnType<typeof setTimeout> | undefined;
+
+export function flushTabs(): void {
+  if (saveTimer === undefined) return;
+  clearTimeout(saveTimer);
+  saveTimer = undefined;
+  const state = useTabs.getState();
+  const { workspaceId } = state;
+  if (workspaceId) attempt(() => unwrap(api.saveTabs({ workspaceId, saved: savedTabs(state) })));
+}
+
+async function loadTabs(workspaceId: string): Promise<void> {
+  const { tabs, activeTabId } = await unwrap(api.getTabs({ workspaceId }));
+  if (activeWorkspace(getReady()).id !== workspaceId) return;
+  const { requests, examples } = getReady();
+  // Skip tabs whose record is gone, unless they hold unsaved edits.
+  const usable = tabs.filter(
+    (tab) =>
+      tab.draft !== null ||
+      tab.kind === 'settings' ||
+      (tab.kind === 'example' ? examples : requests).has(tab.recordId ?? ''),
+  );
+  const active = usable.find((tab) => tab.id === activeTabId) ?? usable.at(-1);
+  useTabs.setState({ workspaceId, tabs: usable, activeTabId: active?.id ?? null });
+}
+
+/** Restores the tabs of the active workspace, and saves them as they change. */
+export async function followTabs(): Promise<void> {
+  await loadTabs(activeWorkspace(getReady()).id);
+  useTabs.subscribe((state, before) => {
+    const isSameWorkspace = state.workspaceId === before.workspaceId;
+    const isChanged = state.tabs !== before.tabs || state.activeTabId !== before.activeTabId;
+    if (!isSameWorkspace || !isChanged) return;
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(flushTabs, 300);
+  });
+  useData.subscribe(({ ready }) => {
+    if (!ready) return;
+    const { id } = activeWorkspace(ready);
+    if (id === useTabs.getState().workspaceId) return;
+    flushTabs();
+    useTabs.setState({ workspaceId: id, tabs: [], activeTabId: null });
+    attempt(() => loadTabs(id));
+  });
+  window.addEventListener('pagehide', flushTabs);
+}
+
+// Sending
+
+export function send(tabId: string): void {
+  const tab = getTab(tabId);
+  const { responses, workspaceId } = useTabs.getState();
+  if (tab?.kind !== 'request' || !workspaceId || responses[tabId]?.status === 'sending') return;
+  const request = tabContent(tab, recordOf(tab));
+  const sendId = crypto.randomUUID();
+  const previous = responses[tabId];
+  setResponse(tabId, { status: 'sending', sendId, startedAt: Date.now() });
+
+  const requestId = recordOf(tab)?.id ?? null;
+  unwrap(api.send({ sendId, tabId, workspaceId, requestId, request })).then(
+    (result) => {
+      const { exchanges, outcome, sentAt } = result;
+      logExchanges(
+        exchanges.map((exchange, index) => ({
+          sentAt,
+          exchange,
+          failure: !outcome.ok && index === exchanges.length - 1 ? outcome.failure : undefined,
+        })),
+      );
+      setResponse(tabId, { status: 'done', result, request });
+    },
+    (error: unknown) => {
+      notify({ tone: 'error', message: messageOf(error) });
+      useTabs.setState(({ responses }) => {
+        const rest = Object.entries(responses).filter(([id]) => id !== tabId);
+        if (previous) rest.push([tabId, previous]);
+        return { responses: Object.fromEntries(rest) };
+      });
+    },
+  );
+}
+
+export function cancel(tabId: string): void {
+  const response = useTabs.getState().responses[tabId];
+  if (response?.status === 'sending') {
+    attempt(() => unwrap(api.cancel({ sendId: response.sendId })));
+  }
+}
+
+export const saveResponseToFile = (responseId: string) =>
+  attempt(async () => {
+    const name = await unwrap(api.saveResponse({ responseId }));
+    if (name) notify({ tone: 'info', message: `Saved “${name}”` });
+  });
+
+export function saveAsExample(tabId: string, responseId: string, request: RequestContent): void {
+  const record = recordOf(getTab(tabId) ?? { recordId: null });
+  if (!record) {
+    notify({ tone: 'info', message: 'Save the request first. Examples are kept with it.' });
+    return;
+  }
+  askName(
+    'Save response as example',
+    'Save',
+    `${record.name.slice(0, 190)} example`,
+    async (name) => {
+      await unwrap(api.createExample({ requestId: record.id, name, request, responseId }));
+      notify({ tone: 'info', message: `Saved the example “${name}”` });
+    },
+  );
+}
+
+export const openHistoryEntry = (id: string) =>
+  attempt(async () => openUnsaved((await unwrap(api.getHistoryEntry({ id }))).request));
+
+// Commands
+
+const isDialogOpen = () => useUi.getState().dialog !== undefined;
+
+export function runCommand(command: Command): void {
+  // While a dialog waits for an answer, the page behind it must not change.
+  if (isDialogOpen()) {
+    if (command === 'palette' && useUi.getState().dialog?.kind === 'palette') closeDialog();
+    return;
+  }
+  const { activeTabId } = useTabs.getState();
+  const { responsePosition } = getReady().settings;
+  switch (command) {
+    case 'new-workspace':
+      return createWorkspace();
+    case 'new-project':
+      return createProject();
+    case 'new-tab':
+      return openUnsaved(emptyRequest());
+    case 'close-tab':
+      return activeTabId === null ? window.close() : closeTab(activeTabId);
+    case 'save':
+      return activeTabId === null ? undefined : saveTab(activeTabId);
+    case 'send':
+      return activeTabId === null ? undefined : send(activeTabId);
+    case 'palette':
+      return openDialog({ kind: 'palette' });
+    case 'open-settings':
+      return openSettings();
+    case 'toggle-console':
+      return useUi.setState(({ isConsoleOpen }) => ({ isConsoleOpen: !isConsoleOpen }));
+    case 'toggle-layout':
+      return updateSettings({
+        responsePosition: responsePosition === 'below' ? 'beside' : 'below',
+      });
+  }
+}
+
+const shortcuts: Record<string, Command> = {
+  t: 'new-tab',
+  w: 'close-tab',
+  s: 'save',
+  Enter: 'send',
+  k: 'palette',
+  j: 'toggle-console',
+  ',': 'open-settings',
+};
+
+export function shortcutText(command: Command): string | undefined {
+  const key = Object.keys(shortcuts).find((k) => shortcuts[k] === command);
+  if (!key) return undefined;
+  const isMac = getReady().info.platform === 'darwin';
+  const name = key === 'Enter' ? (isMac ? '↩' : 'Enter') : key.toUpperCase();
+  return isMac ? `⌘${name}` : `Ctrl+${name}`;
+}
+
+/** Handles shortcuts before the focused control does, so they also work inside editors. */
+export function handleShortcut(event: KeyboardEvent): void {
+  const isMac = getReady().info.platform === 'darwin';
+  if (event.ctrlKey && event.key === 'Tab' && !isDialogOpen()) {
+    event.preventDefault();
+    const { tabs, activeTabId } = useTabs.getState();
+    const step = event.shiftKey ? tabs.length - 1 : 1;
+    const index = tabs.findIndex((tab) => tab.id === activeTabId);
+    const next = tabs[(index + step) % tabs.length];
+    if (next) activateTab(next.id);
+    return;
+  }
+  const isModified = isMac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
+  if (!isModified || event.altKey || event.shiftKey) return;
+  const command = shortcuts[event.key.length === 1 ? event.key.toLowerCase() : event.key];
+  if (!command) return;
+  event.preventDefault();
+  event.stopPropagation();
+  if (!event.repeat) runCommand(command);
+}
+
+/** Folders and projects of a workspace, indented, for choosing where to save. */
+export function listPlaces(): {
+  id: string;
+  projectId: string;
+  folderId: string | null;
+  label: string;
+}[] {
+  const ready = getReady();
+  const { id: workspaceId } = activeWorkspace(ready);
+  const inside = (
+    projectId: string,
+    parentId: string | null,
+    depth: number,
+  ): ReturnType<typeof listPlaces> =>
+    inOrder(
+      [...ready.folders.values()].filter(
+        (f) => f.projectId === projectId && f.parentId === parentId,
+      ),
+    ).flatMap((f) => [
+      { id: f.id, projectId, folderId: f.id, label: `${'\u2003'.repeat(depth)}${f.name}` },
+      ...inside(projectId, f.id, depth + 1),
+    ]);
+  return inOrder([...ready.projects.values()].filter((p) => p.workspaceId === workspaceId)).flatMap(
+    (p) => [{ id: p.id, projectId: p.id, folderId: null, label: p.name }, ...inside(p.id, null, 1)],
+  );
+}

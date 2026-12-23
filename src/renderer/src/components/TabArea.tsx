@@ -1,71 +1,165 @@
-import { X } from 'lucide-react';
+import { Plus, X } from 'lucide-react';
 import { Tabs } from 'radix-ui';
-import { useReady } from '../stores/data.ts';
-import { useUi, type Tab } from '../stores/ui.ts';
+import { useEffect, useRef } from 'react';
+import { Group, Panel, Separator } from 'react-resizable-panels';
+import type { Tab } from '../../../shared/tabs.ts';
+import { closeTab, openUnsaved, runCommand, shortcutText, updateSettings } from '../lib/actions.ts';
+import { emptyRequest } from '../../../shared/requests.ts';
+import { getReady, useReady } from '../stores/data.ts';
+import { activateTab, isUnsaved, tabContent, useTabs } from '../stores/tabs.ts';
+import { ExampleTab } from './ExampleTab.tsx';
+import { RequestEditor, UrlBar } from './RequestEditor.tsx';
+import { ResponsePane } from './ResponseView.tsx';
 import { SettingsPage } from './SettingsPage.tsx';
-import { WorkspacePage } from './WorkspacePage.tsx';
+import { Button, IconButton, methodColor } from './ui.tsx';
 
 export function TabArea() {
-  const tabs = useUi((s) => s.tabs);
-  const activeTabId = useUi((s) => s.activeTabId);
-  const openTab = useUi((s) => s.openTab);
-  const closeTab = useUi((s) => s.closeTab);
+  const tabs = useTabs((s) => s.tabs);
+  const activeTabId = useTabs((s) => s.activeTabId);
 
-  if (tabs.length === 0) {
-    return (
-      <main className="flex min-w-0 flex-1 items-center justify-center text-muted">
-        Select a workspace on the left to open it.
-      </main>
-    );
-  }
-
+  if (tabs.length === 0) return <NoTabs />;
   return (
-    <main className="min-w-0 flex-1">
-      <Tabs.Root
-        value={activeTabId ?? ''}
-        onValueChange={(id) => {
-          const tab = tabs.find((t) => t.id === id);
-          if (tab) openTab(tab);
-        }}
-        className="flex h-full flex-col"
-      >
-        <Tabs.List
-          aria-label="Open tabs"
-          className="flex h-9 shrink-0 overflow-x-auto border-b border-line bg-panel"
-        >
+    <Tabs.Root
+      value={activeTabId ?? ''}
+      onValueChange={activateTab}
+      className="flex h-full min-w-0 flex-col"
+    >
+      <div className="flex h-9 shrink-0 border-b border-line bg-panel">
+        <Tabs.List aria-label="Open tabs" className="flex min-w-0 overflow-x-auto">
           {tabs.map((tab) => (
-            <div
-              key={tab.id}
-              onAuxClick={(event) => event.button === 1 && closeTab(tab.id)}
-              className={`flex max-w-52 items-center border-r border-line pr-1.5 ${
-                tab.id === activeTabId ? 'bg-canvas' : 'text-muted hover:bg-hover'
-              }`}
-            >
-              <Tabs.Trigger value={tab.id} className="h-full min-w-0 truncate pr-1.5 pl-3">
-                <TabTitle tab={tab} />
-              </Tabs.Trigger>
-              <button
-                type="button"
-                aria-label="Close tab"
-                onClick={() => closeTab(tab.id)}
-                className="rounded p-0.5 text-muted hover:bg-hover hover:text-ink"
-              >
-                <X size={13} />
-              </button>
-            </div>
+            <TabHandle key={tab.id} tab={tab} isActive={tab.id === activeTabId} />
           ))}
         </Tabs.List>
-        {tabs.map((tab) => (
-          <Tabs.Content key={tab.id} value={tab.id} className="min-h-0 flex-1 overflow-y-auto">
-            {tab.kind === 'settings' ? <SettingsPage /> : <WorkspacePage id={tab.id} />}
-          </Tabs.Content>
-        ))}
-      </Tabs.Root>
-    </main>
+        <div className="flex items-center px-1.5">
+          <IconButton
+            label={`New request (${shortcutText('new-tab')})`}
+            onClick={() => openUnsaved(emptyRequest())}
+          >
+            <Plus size={15} />
+          </IconButton>
+        </div>
+      </div>
+      {tabs.map((tab) => (
+        <Tabs.Content key={tab.id} value={tab.id} className="min-h-0 flex-1 overflow-y-auto">
+          {tab.kind === 'settings' && <SettingsPage />}
+          {tab.kind === 'example' && <ExampleTab id={tab.recordId ?? ''} />}
+          {tab.kind === 'request' && <RequestTab tab={tab} />}
+        </Tabs.Content>
+      ))}
+    </Tabs.Root>
   );
 }
 
-function TabTitle({ tab }: { tab: Tab }) {
-  const name = useReady((s) => s.workspaces.find((w) => w.id === tab.id)?.name);
-  return tab.kind === 'settings' ? 'Settings' : (name ?? 'Deleted workspace');
+function NoTabs() {
+  return (
+    <div className="flex h-full flex-col items-center justify-center gap-3 text-muted">
+      <p>Open a request from the sidebar, or start a new one.</p>
+      <Button variant="primary" onClick={() => openUnsaved(emptyRequest())}>
+        New request
+      </Button>
+      <button
+        type="button"
+        className="text-xs hover:text-ink"
+        onClick={() => runCommand('palette')}
+      >
+        Press {shortcutText('palette')} to search everything
+      </button>
+    </div>
+  );
 }
+
+function TabHandle({ tab, isActive }: { tab: Tab; isActive: boolean }) {
+  const record = useReady((s) => s.requests.get(tab.recordId ?? ''));
+  const example = useReady((s) => s.examples.get(tab.recordId ?? ''));
+  const element = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (isActive) element.current?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+  }, [isActive]);
+
+  const isDirty = isUnsaved(tab);
+  const { method, url } = tabContent(tab, record);
+  const requestName =
+    record?.name ??
+    (tab.recordId ? 'Deleted request' : url.replace(/^https?:\/\//, '') || 'New request');
+  const name =
+    tab.kind === 'settings'
+      ? 'Settings'
+      : tab.kind === 'example'
+        ? (example?.name ?? 'Deleted example')
+        : requestName;
+  return (
+    <div
+      ref={element}
+      onAuxClick={(event) => event.button === 1 && closeTab(tab.id)}
+      className={`group flex max-w-52 min-w-24 items-center border-r border-line pr-1.5 ${
+        isActive ? 'bg-canvas' : 'text-muted hover:bg-hover'
+      }`}
+    >
+      <Tabs.Trigger
+        value={tab.id}
+        title={name}
+        className="flex h-full min-w-0 flex-1 items-center gap-1.5 pr-1.5 pl-3"
+      >
+        {tab.kind === 'request' && (
+          <span className={`shrink-0 text-[10px] font-bold ${methodColor(method)}`}>{method}</span>
+        )}
+        <span className="truncate">{name}</span>
+        {isDirty && <span className="sr-only">, not saved</span>}
+      </Tabs.Trigger>
+      <button
+        type="button"
+        aria-label={`Close ${name}`}
+        onClick={() => closeTab(tab.id)}
+        className="flex size-4.5 shrink-0 items-center justify-center rounded text-muted hover:bg-hover hover:text-ink"
+      >
+        {isDirty && (
+          <span aria-hidden className="size-2 rounded-full bg-accent group-hover:hidden" />
+        )}
+        <X size={13} className={isDirty ? 'hidden group-hover:block' : ''} />
+      </button>
+    </div>
+  );
+}
+
+function RequestTab({ tab }: { tab: Tab }) {
+  const record = useReady((s) => s.requests.get(tab.recordId ?? ''));
+  const position = useReady((s) => s.settings.responsePosition);
+  const response = useTabs((s) => s.responses[tab.id]);
+  const content = tabContent(tab, record);
+  const isBeside = position === 'beside';
+  const requestSize = getReady().settings.requestSize;
+  return (
+    <div className="flex h-full flex-col">
+      <UrlBar
+        tabId={tab.id}
+        content={content}
+        isSending={response?.status === 'sending'}
+        canSave={!record || isUnsaved(tab)}
+      />
+      <Group
+        key={position}
+        orientation={isBeside ? 'horizontal' : 'vertical'}
+        defaultLayout={{ request: requestSize, response: 100 - requestSize }}
+        onLayoutChanged={({ request }) => {
+          if (request !== undefined && Math.abs(request - getReady().settings.requestSize) > 0.5) {
+            updateSettings({ requestSize: request });
+          }
+        }}
+        className="min-h-0 flex-1 border-t border-line"
+      >
+        <Panel id="request" minSize="15%">
+          <RequestEditor tabId={tab.id} content={content} />
+        </Panel>
+        <Separator className={separatorStyle(isBeside)} />
+        <Panel id="response" minSize="15%">
+          <ResponsePane tabId={tab.id} response={response} />
+        </Panel>
+      </Group>
+    </div>
+  );
+}
+
+export const separatorStyle = (isVertical: boolean) =>
+  `bg-line outline-none data-[separator=active]:bg-accent data-[separator=focus]:bg-accent data-[separator=hover]:bg-accent ${
+    isVertical ? 'w-px' : 'h-px'
+  }`;

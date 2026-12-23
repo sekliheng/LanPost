@@ -7,6 +7,12 @@ export const APP_NAME = 'LanPost';
  */
 export const INTERNAL_NAME = 'lanpost';
 
+/**
+ * Development runs use their own folder and keychain entry. macOS ties keychain entries to
+ * the program that made them, so sharing one would bring up a password prompt.
+ */
+export const DEVELOPMENT_NAME = `${INTERNAL_NAME}-dev`;
+
 /** Scheme that serves the UI in the built app, so it does not run from file://. */
 export const UI_SCHEME = 'lanpost-ui';
 export const UI_ORIGIN = `${UI_SCHEME}://app`;

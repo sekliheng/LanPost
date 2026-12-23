@@ -1,8 +1,8 @@
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { app, BrowserWindow, dialog, nativeTheme } from 'electron';
-import { APP_NAME, INTERNAL_NAME } from '../shared/app.ts';
+import { app, BrowserWindow, dialog, nativeTheme, session } from 'electron';
+import { APP_NAME, DEVELOPMENT_NAME, INTERNAL_NAME } from '../shared/app.ts';
 import {
   DatabaseDamagedError,
   listBackups,
@@ -10,6 +10,10 @@ import {
   setDamagedDatabaseAside,
   type Db,
 } from './db/database.ts';
+import { systemEncryptor } from './encryptor.ts';
+import { BodyStore } from './http/bodyStore.ts';
+import { createNetwork } from './http/network.ts';
+import { HttpService } from './http/service.ts';
 import { registerIpc, sendToWindows } from './ipc/register.ts';
 import { installMenu } from './menu.ts';
 import { profileFolder, readProfile } from './profile.ts';
@@ -22,7 +26,8 @@ const isSmokeTest = process.argv.includes('--smoke-test');
 
 function start(): void {
   // The keychain entry is named after this, so it must stay the same if APP_NAME changes.
-  app.setName(INTERNAL_NAME);
+  const name = app.isPackaged ? INTERNAL_NAME : DEVELOPMENT_NAME;
+  app.setName(name);
   app.setAboutPanelOptions({ applicationName: APP_NAME, applicationVersion: app.getVersion() });
 
   // Tests point this at a temporary folder. Installed copies ignore it.
@@ -31,8 +36,11 @@ function start(): void {
     : app.isPackaged
       ? undefined
       : process.env['LANPOST_TEST_DATA'];
+  // Test windows must not take the keyboard from whoever is using this computer.
+  const isInBackground = testFolder !== undefined;
+  if (isInBackground && process.platform === 'darwin') app.setActivationPolicy('accessory');
   const profile = readProfile(process.argv);
-  app.setPath('userData', profileFolder(testFolder ?? app.getPath('appData'), profile));
+  app.setPath('userData', profileFolder(testFolder ?? app.getPath('appData'), name, profile));
 
   // Chromium would otherwise contact Google for component and field trial updates.
   app.commandLine.appendSwitch('disable-background-networking');
@@ -52,7 +60,7 @@ function start(): void {
   registerUiScheme();
   void app.whenReady().then(() => {
     try {
-      run(profile);
+      run(profile, isInBackground);
     } catch (error) {
       console.error(error);
       if (isSmokeTest) {
@@ -68,19 +76,30 @@ function start(): void {
   });
 }
 
-function run(profile: string): void {
+function run(profile: string, isInBackground: boolean): void {
   const db = openOrRecover(app.getPath('userData'));
   if (!db) {
     app.exit(0);
     return;
   }
-  const services = createServices(db);
-  app.on('will-quit', () => db.close());
+  const services = createServices(db, systemEncryptor);
+  const bodies = new BodyStore(join(app.getPath('userData'), 'temporary'));
+  const network = createNetwork(
+    services.settings,
+    services.localValues,
+    (url) => session.defaultSession.resolveProxy(url),
+    `${APP_NAME}/${app.getVersion()}`,
+  );
+  const http = new HttpService(services, network, bodies);
+  app.on('will-quit', () => {
+    bodies.clear();
+    db.close();
+  });
 
   lockDownWebContents();
   serveUi(join(import.meta.dirname, '../renderer'));
-  registerIpc(services, profile);
-  installMenu((command) => sendToWindows({ type: 'menu', command }));
+  registerIpc({ services, http, bodies, profile });
+  installMenu((command) => sendToWindows({ type: 'command', command }));
 
   nativeTheme.themeSource = services.settings.get().theme;
   services.events.subscribe((event) => {
@@ -91,10 +110,10 @@ function run(profile: string): void {
     app.dock?.setIcon(join(app.getAppPath(), 'build/icon.png'));
   }
 
-  const window = createWindow(services.settings);
+  const window = createWindow(services.settings, isInBackground);
   if (isSmokeTest) void reportSmokeTest(window);
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow(services.settings);
+    if (BrowserWindow.getAllWindows().length === 0) createWindow(services.settings, isInBackground);
   });
   app.on('window-all-closed', () => {
     if (process.platform !== 'darwin') app.quit();
@@ -102,7 +121,7 @@ function run(profile: string): void {
 }
 
 async function reportSmokeTest(window: BrowserWindow): Promise<void> {
-  const shown = `document.querySelector('nav li')?.textContent.includes('My workspace') ?? false`;
+  const shown = `document.body.innerText.includes('My workspace') ?? false`;
   let passed = false;
   for (let tries = 0; tries < 60 && !passed; tries++) {
     await new Promise((resolve) => setTimeout(resolve, 250));

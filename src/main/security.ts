@@ -26,6 +26,8 @@ const contentSecurityPolicy = [
   "font-src 'self'",
   "connect-src 'self'",
   "worker-src 'self' blob:",
+  // Previewed responses are srcdoc frames, which need no source of their own.
+  "frame-src 'none'",
   "base-uri 'none'",
   "form-action 'none'",
   "frame-ancestors 'none'",
@@ -100,6 +102,10 @@ export function lockDownWebContents(): void {
     contents.on('will-navigate', (event) => {
       // A page reloading itself also counts as navigation.
       if (!isUiUrl(event.url) || event.url !== contents.getURL()) event.preventDefault();
+    });
+    // Links and forms in a previewed response must not leave the preview.
+    contents.on('will-frame-navigate', (event) => {
+      if (!event.isMainFrame) event.preventDefault();
     });
     contents.on('will-redirect', (event) => event.preventDefault());
     contents.on('will-attach-webview', (event) => event.preventDefault());

@@ -6,12 +6,23 @@ import {
   type AppEvent,
   type IpcMethod,
 } from '../../shared/ipc.ts';
+import type { BodyStore } from '../http/bodyStore.ts';
+import type { HttpService } from '../http/service.ts';
 import { isUiUrl } from '../security.ts';
+import { AppError } from '../services/errors.ts';
 import type { Services } from '../services/index.ts';
 import { dispatch, type Handlers } from './dispatch.ts';
+import { chooseFile, saveResponse } from './files.ts';
 
-export function registerIpc(services: Services, profile: string): void {
-  const { workspaces, settings, localActor } = services;
+interface Dependencies {
+  services: Services;
+  http: HttpService;
+  bodies: BodyStore;
+  profile: string;
+}
+
+export function registerIpc({ services, http, bodies, profile }: Dependencies): void {
+  const { workspaces, library, tabs, history, settings, localValues, localActor: me } = services;
   const handlers: Handlers = {
     'app:info': () => ({
       version: app.getVersion(),
@@ -19,13 +30,60 @@ export function registerIpc(services: Services, profile: string): void {
       profile,
       dataFolder: app.getPath('userData'),
     }),
-    'workspaces:list': () => workspaces.list(),
-    'workspaces:create': ({ name }) => workspaces.create(name, localActor),
-    'workspaces:rename': ({ id, name }) => workspaces.rename(id, name, localActor),
-    'workspaces:delete': ({ id }) => workspaces.delete(id, localActor),
-    'workspaces:restore': ({ id }) => workspaces.restore(id, localActor),
+    'library:get': () => library.getAll(),
+
+    'workspaces:create': ({ name }) => workspaces.create(name, me),
+    'workspaces:rename': ({ id, name }) => workspaces.rename(id, name, me),
+    'workspaces:delete': ({ id }) => workspaces.delete(id, me),
+    'workspaces:restore': ({ id }) => workspaces.restore(id, me),
+
+    'projects:create': ({ workspaceId, name }) => library.createProject(workspaceId, name, me),
+    'folders:create': ({ projectId, parentId, name }) =>
+      library.createFolder(projectId, parentId, name, me),
+    'requests:create': ({ projectId, folderId, name, content }) =>
+      library.createRequest({ projectId, folderId }, name, content, me),
+    'requests:update': ({ id, changes }) => library.updateRequest(id, changes, me),
+    'examples:create': ({ requestId, name, request, responseId }) => {
+      const response = bodies.get(responseId);
+      if (!response) {
+        throw new AppError('not_found', 'This response is gone. Send the request again.');
+      }
+      if (response.body.path !== undefined) {
+        throw new AppError(
+          'not_allowed',
+          'This response is too large to keep as an example. Save it to a file instead.',
+        );
+      }
+      const saved = { ...response, body: response.body.shown };
+      return library.createExample(requestId, name, request, saved, me);
+    },
+    'examples:body': ({ id }) => library.getExampleBody(id),
+
+    'tree:rename': ({ item, name }) => library.rename(item, name, me),
+    'tree:duplicate': (item) => library.duplicate(item, me),
+    'tree:delete': (item) => library.delete(item, me),
+    'tree:restore': (items) => library.restore(items, me),
+    'tree:move': ({ item, parent, beforeId }) => library.move(item, parent, beforeId, me),
+
+    'tabs:get': ({ workspaceId }) => tabs.get(workspaceId),
+    'tabs:save': ({ workspaceId, saved }) => tabs.save(workspaceId, saved, me),
+
+    'http:send': (input) => http.send(input),
+    'http:cancel': ({ sendId }) => http.cancel(sendId),
+    'responses:release': ({ tabId }) => bodies.release(tabId),
+    'responses:save': ({ responseId }) => saveResponse(bodies, responseId),
+
+    'files:choose': ({ fileId }) => chooseFile(localValues, fileId),
+    'files:known': (ids) => ids.filter((id) => localValues.getFilePath(id) !== undefined),
+
+    'history:list': ({ workspaceId, search }) => history.list(workspaceId, search),
+    'history:get': ({ id }) => history.get(id),
+    'history:delete': ({ id }) => history.delete(id),
+    'history:clear': ({ workspaceId }) => history.clear(workspaceId),
+
     'settings:get': () => settings.get(),
     'settings:update': (changes) => settings.update(changes),
+    'settings:setSecret': ({ secret, value }) => settings.setSecret(secret, value),
   };
 
   for (const method of Object.keys(ipcContract) as IpcMethod[]) {

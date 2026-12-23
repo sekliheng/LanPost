@@ -1,7 +1,5 @@
 import { create } from 'zustand';
 
-export type Tab = { id: string; kind: 'workspace' } | { id: 'settings'; kind: 'settings' };
-
 export interface Notice {
   id: number;
   message: string;
@@ -9,40 +7,43 @@ export interface Notice {
   action?: { label: string; run: () => void };
 }
 
+export type OpenDialog =
+  | {
+      kind: 'name';
+      title: string;
+      initial: string;
+      confirm: string;
+      /** The dialog stays open and shows the message if this throws. */
+      submit: (name: string) => Promise<void>;
+    }
+  | { kind: 'confirm'; title: string; message: string; confirm: string; run: () => void }
+  | { kind: 'save-request'; tabId: string; then?: () => void }
+  | { kind: 'close-tab'; tabId: string }
+  | { kind: 'palette' };
+
+export type SidebarView = 'projects' | 'history';
+
 interface UiState {
-  tabs: Tab[];
-  activeTabId: string | undefined;
   notice: Notice | undefined;
-  /** 'new', or the ID of the workspace being renamed. */
-  naming: string | undefined;
-  openTab: (tab: Tab) => void;
-  closeTab: (id: string) => void;
-  notify: (notice: Omit<Notice, 'id'>) => void;
-  dismiss: () => void;
-  setNaming: (naming: string | undefined) => void;
+  dialog: OpenDialog | undefined;
+  sidebarView: SidebarView;
+  isConsoleOpen: boolean;
+  /** The item the sidebar tree should bring into view. */
+  revealed: string | undefined;
 }
+
+export const useUi = create<UiState>(() => ({
+  notice: undefined,
+  dialog: undefined,
+  sidebarView: 'projects',
+  isConsoleOpen: false,
+  revealed: undefined,
+}));
 
 let nextNotice = 1;
 
-export const useUi = create<UiState>((set) => ({
-  tabs: [],
-  activeTabId: undefined,
-  notice: undefined,
-  naming: undefined,
-  openTab: (tab) =>
-    set(({ tabs }) => ({
-      tabs: tabs.some((t) => t.id === tab.id) ? tabs : [...tabs, tab],
-      activeTabId: tab.id,
-    })),
-  closeTab: (id) =>
-    set(({ tabs, activeTabId }) => {
-      const index = tabs.findIndex((t) => t.id === id);
-      if (index < 0) return {};
-      const rest = tabs.filter((t) => t.id !== id);
-      const neighbour = rest[Math.min(index, rest.length - 1)]?.id;
-      return { tabs: rest, activeTabId: activeTabId === id ? neighbour : activeTabId };
-    }),
-  notify: (notice) => set({ notice: { ...notice, id: nextNotice++ } }),
-  dismiss: () => set({ notice: undefined }),
-  setNaming: (naming) => set({ naming }),
-}));
+export const notify = (notice: Omit<Notice, 'id'>) =>
+  useUi.setState({ notice: { ...notice, id: nextNotice++ } });
+export const dismissNotice = () => useUi.setState({ notice: undefined });
+export const openDialog = (dialog: OpenDialog) => useUi.setState({ dialog });
+export const closeDialog = () => useUi.setState({ dialog: undefined });

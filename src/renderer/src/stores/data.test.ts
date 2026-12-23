@@ -1,8 +1,9 @@
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import type { RecordEvent } from '../../../shared/ipc.ts';
-import type { Workspace } from '../../../shared/records.ts';
+import type { RecordChange, RequestRecord, Workspace } from '../../../shared/records.ts';
+import { emptyRequest } from '../../../shared/requests.ts';
+import type { Records } from './data.ts';
 
-const workspace = (id: string, revision: number, more: Partial<Workspace> = {}): Workspace => ({
+const meta = (id: string, revision = 1) => ({
   id,
   revision,
   name: `${id}${revision}`,
@@ -12,32 +13,105 @@ const workspace = (id: string, revision: number, more: Partial<Workspace> = {}):
   updatedAt: revision,
   updatedBy: 'd',
   deletedAt: null,
-  ...more,
 });
-const event = (record: Workspace): RecordEvent => ({
-  type: 'record',
+const change = (record: Workspace): RecordChange => ({
   recordType: 'workspace',
   operation: 'update',
   seq: 1,
   record,
 });
+const empty: Records = {
+  workspaces: new Map(),
+  projects: new Map(),
+  folders: new Map(),
+  requests: new Map(),
+  examples: new Map(),
+};
 
-describe('applyRecordEvent', () => {
-  let apply: typeof import('./data.ts').applyRecordEvent;
-  beforeAll(async () => {
-    vi.stubGlobal('window', {});
-    ({ applyRecordEvent: apply } = await import('./data.ts'));
-  });
+let data: typeof import('./data.ts');
+let tabs: typeof import('./tabs.ts');
+let trees: typeof import('../lib/tree.ts');
+beforeAll(async () => {
+  vi.stubGlobal('window', {});
+  data = await import('./data.ts');
+  tabs = await import('./tabs.ts');
+  trees = await import('../lib/tree.ts');
+});
 
-  it('adds in order, replaces and removes', () => {
-    const list = apply([workspace('b', 1, { position: 2 })], event(workspace('a', 1)));
-    expect(list.map((w) => w.id)).toEqual(['a', 'b']);
-    expect(apply(list, event(workspace('a', 2)))[0]?.name).toBe('a2');
-    expect(apply(list, event(workspace('a', 2, { deletedAt: 5 }))).map((w) => w.id)).toEqual(['b']);
+describe('applyChanges', () => {
+  it('adds, replaces and removes, and touches only what changed', () => {
+    const added = data.applyChanges(empty, [change(meta('a')), change(meta('b'))]);
+    expect(Object.keys(added)).toEqual(['workspaces']);
+    const records = { ...empty, ...added };
+    const next = data.applyChanges(records, [
+      change(meta('a', 2)),
+      change({ ...meta('b', 2), deletedAt: 5 }),
+    ]);
+    expect([...(next.workspaces?.values() ?? [])].map((w) => w.name)).toEqual(['a2']);
   });
 
   it('ignores an event older than what is shown', () => {
-    const list = [workspace('a', 3)];
-    expect(apply(list, event(workspace('a', 2)))).toBe(list);
+    const records = { ...empty, workspaces: new Map([['a', meta('a', 3)]]) };
+    const next = data.applyChanges(records, [change(meta('a', 2))]);
+    expect(next.workspaces?.get('a')?.revision).toBe(3);
+  });
+});
+
+const request = (more: Partial<RequestRecord> = {}): RequestRecord => ({
+  ...meta('r'),
+  ...emptyRequest(),
+  projectId: 'p',
+  folderId: null,
+  ...more,
+});
+
+describe('tabs', () => {
+  it('are unsaved only while they differ from the record', () => {
+    const record = request({ url: 'one', revision: 4 });
+    const tab = tabs.newTab({ recordId: 'r' });
+    const edited = tabs.withEdit(tab, record, { url: 'two' });
+    expect(tabs.isUnsaved(edited)).toBe(true);
+    expect(edited.draftBaseRevision).toBe(4);
+    const undone = tabs.withEdit(edited, record, { url: 'one' });
+    expect(undone.draft).toBeNull();
+    expect(tabs.isUnsaved(tabs.newTab({ draft: emptyRequest() }))).toBe(false);
+  });
+
+  it('bring a neighbour forward when the active one closes', () => {
+    const list = ['a', 'b', 'c', 'd'].map((id) => tabs.newTab({ id }));
+    tabs.useTabs.setState({ tabs: list, activeTabId: 'b' });
+    tabs.removeTabs(['b', 'c']);
+    expect(tabs.useTabs.getState().activeTabId).toBe('d');
+    tabs.removeTabs(['d']);
+    expect(tabs.useTabs.getState().activeTabId).toBe('a');
+    tabs.removeTabs(['a']);
+    expect(tabs.useTabs.getState().activeTabId).toBeNull();
+  });
+});
+
+describe('the tree', () => {
+  it('nests folders, requests and examples in order', () => {
+    const records: Records = {
+      ...empty,
+      projects: new Map([['p', { ...meta('p'), workspaceId: 'w' }]]),
+      folders: new Map([['f', { ...meta('f'), position: 2, projectId: 'p', parentId: null }]]),
+      requests: new Map([
+        ['r', request()],
+        ['s', request({ id: 's', folderId: 'f' })],
+      ]),
+    };
+    const [project] = trees.buildTree(records, 'w');
+    expect(project?.children?.map((c) => [c.type, c.children?.length])).toEqual([
+      ['request', undefined],
+      ['folder', 1],
+    ]);
+    expect(trees.buildTree(records, 'other')).toEqual([]);
+
+    const [leaf, folder] = project?.children ?? [];
+    if (!project || !leaf || !folder) throw new Error('Missing items');
+    expect(trees.canDrop(leaf, folder)).toBe(true);
+    expect(trees.canDrop(folder, leaf)).toBe(false);
+    expect(trees.canDrop(leaf, null)).toBe(false);
+    expect(trees.canDrop(project, null)).toBe(true);
   });
 });

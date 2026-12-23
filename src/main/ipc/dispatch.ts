@@ -38,7 +38,7 @@ export async function dispatch(
       ok: false,
       error: {
         code: 'internal',
-        message: 'Something went wrong and the change was not saved. Try again.',
+        message: 'Something went wrong in the app. Try again.',
       },
     };
   }

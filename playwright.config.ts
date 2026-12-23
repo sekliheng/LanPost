@@ -5,7 +5,7 @@ export default defineConfig({
   testMatch: '**/*.test.ts',
   timeout: 60_000,
   fullyParallel: true,
-  workers: 2,
+  workers: process.env['CI'] ? 2 : 4,
   forbidOnly: Boolean(process.env['CI']),
   reporter: 'list',
 });

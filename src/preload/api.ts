@@ -8,13 +8,37 @@ type Call<M extends IpcMethod> =
 /** Everything the renderer can reach outside its sandbox. */
 export interface PreloadApi {
   appInfo: Call<'app:info'>;
-  listWorkspaces: Call<'workspaces:list'>;
+  getLibrary: Call<'library:get'>;
   createWorkspace: Call<'workspaces:create'>;
   renameWorkspace: Call<'workspaces:rename'>;
   deleteWorkspace: Call<'workspaces:delete'>;
   restoreWorkspace: Call<'workspaces:restore'>;
+  createProject: Call<'projects:create'>;
+  createFolder: Call<'folders:create'>;
+  createRequest: Call<'requests:create'>;
+  updateRequest: Call<'requests:update'>;
+  createExample: Call<'examples:create'>;
+  getExampleBody: Call<'examples:body'>;
+  renameItem: Call<'tree:rename'>;
+  duplicateItem: Call<'tree:duplicate'>;
+  deleteItem: Call<'tree:delete'>;
+  restoreItems: Call<'tree:restore'>;
+  moveItem: Call<'tree:move'>;
+  getTabs: Call<'tabs:get'>;
+  saveTabs: Call<'tabs:save'>;
+  send: Call<'http:send'>;
+  cancel: Call<'http:cancel'>;
+  releaseResponse: Call<'responses:release'>;
+  saveResponse: Call<'responses:save'>;
+  chooseFile: Call<'files:choose'>;
+  getKnownFiles: Call<'files:known'>;
+  listHistory: Call<'history:list'>;
+  getHistoryEntry: Call<'history:get'>;
+  deleteHistoryEntry: Call<'history:delete'>;
+  clearHistory: Call<'history:clear'>;
   getSettings: Call<'settings:get'>;
   updateSettings: Call<'settings:update'>;
+  setSettingsSecret: Call<'settings:setSecret'>;
   /** Returns a function that stops listening. */
   onEvent: (listener: (event: AppEvent) => void) => () => void;
 }

@@ -1,7 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import type { z } from 'zod';
-import type { RecordEvent } from '../../shared/ipc.ts';
-import type { ChangeOperation, RecordMeta } from '../../shared/records.ts';
+import type {
+  ChangeOperation,
+  RecordChange,
+  RecordMeta,
+  RecordTypeName,
+} from '../../shared/records.ts';
 import type { Db } from '../db/database.ts';
 import { AppError } from './errors.ts';
 import type { EventBus } from './events.ts';
@@ -12,13 +16,17 @@ export interface Actor {
 }
 
 export interface RecordType<T extends RecordMeta> {
-  type: RecordEvent['recordType'];
+  type: RecordTypeName;
   /** How the record is named in messages to the user. */
   label: string;
   table: string;
   schema: z.ZodType<T>;
   /** Editable fields and their columns. Only these can be written. */
   columns: Record<Exclude<keyof T, keyof RecordMeta>, string>;
+  /** Fields stored as JSON text. */
+  json?: readonly (keyof T)[];
+  /** The project this record belongs to, which decides who may see its changes. */
+  projectId: (record: T) => string | null;
 }
 
 type Fields<T extends RecordMeta> = Omit<T, keyof RecordMeta>;
@@ -39,7 +47,7 @@ const metaColumns: Record<keyof RecordMeta, string> = {
 export class RecordStore {
   readonly #db: Db;
   readonly #events: EventBus;
-  #pending: RecordEvent[] = [];
+  #pending: RecordChange[] = [];
 
   constructor(db: Db, events: EventBus) {
     this.#db = db;
@@ -51,23 +59,29 @@ export class RecordStore {
     if (this.#db.inTransaction) return work();
     this.#pending = [];
     const result = this.#db.transaction(work).immediate();
-    const events = this.#pending;
+    const changes = this.#pending;
     this.#pending = [];
-    for (const event of events) this.#events.emit(event);
+    if (changes.length > 0) this.#events.emit({ type: 'records', changes });
     return result;
   }
 
-  list<T extends RecordMeta>(type: RecordType<T>): T[] {
+  /** Records that are not deleted, in display order. */
+  list<T extends RecordMeta>(type: RecordType<T>, filter: Partial<Fields<T>> = {}): T[] {
+    const columns: Record<string, string> = type.columns;
+    const conditions = Object.keys(filter).map((field) => ` AND ${columns[field]} IS @${field}`);
     return this.#db
-      .prepare(`${this.#select(type)} WHERE deleted_at IS NULL ORDER BY position, created_at, id`)
-      .all()
-      .map((row) => type.schema.parse(row));
+      .prepare(
+        `${this.#select(type)} WHERE deleted_at IS NULL${conditions.join('')}
+         ORDER BY position, created_at, id`,
+      )
+      .all(filter)
+      .map((row) => this.#read(type, row));
   }
 
   /** Finds a record. Deleted ones count as missing unless asked for. */
   get<T extends RecordMeta>(type: RecordType<T>, id: string, includeDeleted = false): T {
     const row = this.#db.prepare(`${this.#select(type)} WHERE id = ?`).get(id);
-    const record = row === undefined ? undefined : type.schema.parse(row);
+    const record = row === undefined ? undefined : this.#read(type, row);
     if (!record || (record.deletedAt !== null && !includeDeleted)) {
       throw new AppError('not_found', `This ${type.label} no longer exists.`);
     }
@@ -89,7 +103,9 @@ export class RecordStore {
       const columns = this.#columns(type);
       const names = columns.map(([, column]) => column).join(', ');
       const values = columns.map(([field]) => `@${field}`).join(', ');
-      this.#db.prepare(`INSERT INTO ${type.table} (${names}) VALUES (${values})`).run(record);
+      this.#db
+        .prepare(`INSERT INTO ${type.table} (${names}) VALUES (${values})`)
+        .run(this.#stored(type, record));
       this.#log(type, record, 'create', Object.keys(type.columns));
       return record;
     });
@@ -145,7 +161,9 @@ export class RecordStore {
       .filter(([field]) => field !== 'id')
       .map(([field, column]) => `${column} = @${field}`)
       .join(', ');
-    this.#db.prepare(`UPDATE ${type.table} SET ${assignments} WHERE id = @id`).run(next);
+    this.#db
+      .prepare(`UPDATE ${type.table} SET ${assignments} WHERE id = @id`)
+      .run(this.#stored(type, next));
     this.#log(type, next, operation, changedFields);
     return next;
   }
@@ -159,12 +177,14 @@ export class RecordStore {
     const { lastInsertRowid } = this.#db
       .prepare(
         `INSERT INTO change_log
-           (record_type, record_id, operation, revision, changed_fields, changed_by, changed_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+           (record_type, record_id, project_id, operation, revision, changed_fields, changed_by,
+            changed_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         type.type,
         record.id,
+        type.projectId(record),
         operation,
         record.revision,
         JSON.stringify(changedFields),
@@ -172,12 +192,23 @@ export class RecordStore {
         record.updatedAt,
       );
     this.#pending.push({
-      type: 'record',
       recordType: type.type,
       operation,
       seq: Number(lastInsertRowid),
       record,
-    } as unknown as RecordEvent);
+    } as unknown as RecordChange);
+  }
+
+  #read<T extends RecordMeta>(type: RecordType<T>, row: unknown): T {
+    const values = { ...(row as Record<keyof T, unknown>) };
+    for (const field of type.json ?? []) values[field] = JSON.parse(String(values[field]));
+    return type.schema.parse(values);
+  }
+
+  #stored<T extends RecordMeta>(type: RecordType<T>, record: T): Record<string, unknown> {
+    const values: Record<keyof T, unknown> = { ...record };
+    for (const field of type.json ?? []) values[field] = JSON.stringify(values[field]);
+    return values;
   }
 
   #columns<T extends RecordMeta>(type: RecordType<T>): [string, string][] {

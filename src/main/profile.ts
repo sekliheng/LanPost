@@ -1,5 +1,4 @@
 import { join } from 'node:path';
-import { INTERNAL_NAME } from '../shared/app.ts';
 
 export const DEFAULT_PROFILE = 'default';
 
@@ -16,6 +15,6 @@ export function readProfile(argv: readonly string[]): string {
   return name;
 }
 
-export function profileFolder(appDataFolder: string, profile: string): string {
-  return join(appDataFolder, INTERNAL_NAME, 'profiles', profile);
+export function profileFolder(appDataFolder: string, appName: string, profile: string): string {
+  return join(appDataFolder, appName, 'profiles', profile);
 }

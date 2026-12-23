@@ -21,11 +21,11 @@ describe('dispatch', () => {
 
   it('passes on messages written for the user', async () => {
     const handlers = handlersWith({
-      'workspaces:list': () => {
+      'library:get': () => {
         throw new AppError('not_allowed', 'You cannot do that.');
       },
     });
-    expect(await dispatch(handlers, 'workspaces:list', undefined)).toEqual({
+    expect(await dispatch(handlers, 'library:get', undefined)).toEqual({
       ok: false,
       error: { code: 'not_allowed', message: 'You cannot do that.' },
     });
@@ -34,13 +34,13 @@ describe('dispatch', () => {
   it('hides internal details and output that breaks the contract', async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const failing = handlersWith({
-      'workspaces:list': () => {
+      'library:get': () => {
         throw new Error('SQLITE_BUSY at /Users/someone');
       },
     });
-    const invalid = handlersWith({ 'workspaces:list': () => [{ id: 'nope' }] as never });
+    const invalid = handlersWith({ 'library:get': () => ({ projects: 'nope' }) as never });
     for (const handlers of [failing, invalid]) {
-      const result = await dispatch(handlers, 'workspaces:list', undefined);
+      const result = await dispatch(handlers, 'library:get', undefined);
       expect(result).toMatchObject({ ok: false, error: { code: 'internal' } });
       expect(JSON.stringify(result)).not.toContain('SQLITE');
     }

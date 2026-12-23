@@ -1,11 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { AppEvent } from '../../src/shared/ipc.ts';
+import { defaultSettings } from '../../src/shared/settings.ts';
 import { createServices } from '../../src/main/services/index.ts';
-import { temporaryDatabase } from './helpers.ts';
+import { fakeEncryptor, temporaryDatabase } from './helpers.ts';
 
 function setUp() {
   const db = temporaryDatabase();
-  const services = createServices(db);
+  const services = createServices(db, fakeEncryptor);
   const events: AppEvent[] = [];
   services.events.subscribe((event) => events.push(event));
   const log = (id: string) =>
@@ -23,7 +24,7 @@ describe('workspaces', () => {
     const { db, workspaces } = setUp();
     const [first] = workspaces.list();
     expect(first?.name).toBe('My workspace');
-    expect(createServices(db).workspaces.list()).toEqual([first]);
+    expect(createServices(db, fakeEncryptor).workspaces.list()).toEqual([first]);
   });
 
   it('record every change with a revision, log entry and event', () => {
@@ -41,12 +42,9 @@ describe('workspaces', () => {
       { operation: 'delete', revision: 3, fields: '[]', by },
       { operation: 'restore', revision: 4, fields: '[]', by },
     ]);
-    expect(events.map((e) => e.type === 'record' && e.operation)).toEqual([
-      'create',
-      'update',
-      'delete',
-      'restore',
-    ]);
+    expect(
+      events.flatMap((e) => (e.type === 'records' ? e.changes.map((c) => c.operation) : [])),
+    ).toEqual(['create', 'update', 'delete', 'restore']);
   });
 
   it('do nothing when a rename changes nothing', () => {
@@ -100,10 +98,10 @@ describe('the record store', () => {
 describe('settings', () => {
   it('are saved, and one bad value does not lose the rest', () => {
     const { db, settings, workspaces } = setUp();
-    expect(settings.get()).toEqual({ theme: 'system', activeWorkspaceId: null });
+    expect(settings.get()).toEqual(defaultSettings);
     const id = workspaces.list()[0]?.id ?? '';
     settings.update({ theme: 'dark', activeWorkspaceId: id });
     db.exec(`UPDATE settings SET value = json_set(value, '$.theme', 'purple')`);
-    expect(settings.get()).toEqual({ theme: 'system', activeWorkspaceId: id });
+    expect(settings.get()).toEqual({ ...defaultSettings, activeWorkspaceId: id });
   });
 });

@@ -1,6 +1,6 @@
 # LanPost plan
 
-Status: **phase 1 done, except that CI has not run yet.** Waiting for approval to start phase 2.
+Status: **phases 1 and 2 done, except that CI has not run yet.** Waiting for approval to start phase 3.
 
 Each phase ends with the [phase gate](#phase-gate) and your OK.
 
@@ -111,18 +111,18 @@ No library in your list needs replacing. Planned additions, each checked again w
 
 ### Phase 2: Core client
 
-- [ ] Projects, nested folders and requests: create, rename, duplicate, drag and drop, delete with undo, search
-- [ ] Tabs: unsaved marker, restore after restart with unsaved drafts
-- [ ] URL bar, all methods and custom ones; params synced with the URL; path variables
-- [ ] Headers with autocomplete, per-row toggle and bulk edit
-- [ ] Bodies: form-data with files, urlencoded, raw, binary, GraphQL
-- [ ] HTTP engine: send, cancel, timeout, redirects, TLS check, timing breakdown
-- [ ] Global settings: proxy, custom CA, client certificates (passphrases encrypted)
-- [ ] Response: pretty, raw, preview, images, search, headers, cookies, console
-- [ ] Responses over 5 MB streamed to a temp file with a partial preview; save to file; save as example
-- [ ] History: grouped by date, search, clear
-- [ ] Clear errors for DNS, refused, timeout and TLS, each with something to try
-- [ ] Command palette and shortcuts; split view below or side by side
+- [x] Projects, nested folders and requests: create, rename, duplicate, drag and drop, delete with undo, search
+- [x] Tabs: unsaved marker, restore after restart with unsaved drafts
+- [x] URL bar, all methods and custom ones; params synced with the URL; path variables
+- [x] Headers with autocomplete, per-row toggle and bulk edit
+- [x] Bodies: form-data with files, urlencoded, raw, binary, GraphQL
+- [x] HTTP engine: send, cancel, timeout, redirects, TLS check, timing breakdown
+- [x] Global settings: proxy, custom CA, client certificates (passphrases encrypted)
+- [x] Response: pretty, raw, preview, images, search, headers, cookies, console
+- [x] Responses over 5 MB streamed to a temp file with a partial preview; save to file; save as example
+- [x] History: grouped by date, search, clear
+- [x] Clear errors for DNS, refused, timeout and TLS, each with something to try
+- [x] Command palette and shortcuts; split view below or side by side
 
 **Tests:** URL and params sync; redirects, timeouts, uploads, 100 MB response, bad TLS, cancel; e2e create, send, restart.
 **Try it:** send requests to a local server, open a very large response, cancel a slow one.

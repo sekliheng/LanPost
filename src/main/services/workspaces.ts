@@ -8,6 +8,7 @@ const workspaceType: RecordType<Workspace> = {
   table: 'workspaces',
   schema: workspaceSchema,
   columns: { name: 'name', description: 'description', position: 'position' },
+  projectId: () => null,
 };
 
 export class WorkspaceService {

@@ -1,17 +1,16 @@
 import { X } from 'lucide-react';
 import { useEffect } from 'react';
-import { useUi } from '../stores/ui.ts';
+import { dismissNotice, useUi } from '../stores/ui.ts';
 import { Button, IconButton } from './ui.tsx';
 
 export function NoticeArea() {
   const notice = useUi((s) => s.notice);
-  const dismiss = useUi((s) => s.dismiss);
 
   useEffect(() => {
     if (!notice || notice.tone === 'error') return;
-    const timer = setTimeout(dismiss, 10_000);
+    const timer = setTimeout(dismissNotice, 10_000);
     return () => clearTimeout(timer);
-  }, [notice, dismiss]);
+  }, [notice]);
 
   return (
     <div role="status" className="fixed bottom-9 left-1/2 z-30 -translate-x-1/2">
@@ -22,13 +21,13 @@ export function NoticeArea() {
             <Button
               onClick={() => {
                 notice.action?.run();
-                dismiss();
+                dismissNotice();
               }}
             >
               {notice.action.label}
             </Button>
           )}
-          <IconButton label="Dismiss" onClick={dismiss}>
+          <IconButton label="Dismiss" onClick={dismissNotice}>
             <X size={14} />
           </IconButton>
         </div>

@@ -16,7 +16,7 @@ function isReachable(state: WindowState): boolean {
   });
 }
 
-export function createWindow(settings: SettingsService): BrowserWindow {
+export function createWindow(settings: SettingsService, isInBackground: boolean): BrowserWindow {
   const saved = settings.getWindowState();
   const size = saved ? { width: saved.width, height: saved.height } : DEFAULT_SIZE;
   const position = saved && isReachable(saved) ? { x: saved.x, y: saved.y } : {};
@@ -38,10 +38,15 @@ export function createWindow(settings: SettingsService): BrowserWindow {
       webviewTag: false,
       // Chromium downloads dictionaries from the internet on Windows.
       spellcheck: false,
+      // Background windows are slowed down otherwise, which would make tests unreliable.
+      backgroundThrottling: !isInBackground,
     },
   });
   if (saved?.maximized) window.maximize();
-  window.once('ready-to-show', () => window.show());
+  window.once('ready-to-show', () => {
+    if (isInBackground) window.showInactive();
+    else window.show();
+  });
 
   const saveState = () => {
     if (window.isDestroyed()) return;

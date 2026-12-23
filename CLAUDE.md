@@ -90,5 +90,5 @@ docs/
 - Names shown to users come from `APP_NAME` in `src/shared/app.ts`. The internal app ID, data folder and keychain name are separate constants that must not change when the name does, or users lose access to their data.
 - Errors shown to users say what went wrong and what to try.
 - Every control works by keyboard and has an accessible name.
-- Tests use local servers and temporary folders, never the internet or the real data folder.
+- Tests use local servers and temporary folders, never the internet, the real data folder or the real keychain (`--use-mock-keychain`).
 - A bug fix comes with a test that fails without it.

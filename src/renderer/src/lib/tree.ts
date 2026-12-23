@@ -1,0 +1,62 @@
+import type { RecordRef } from '../../../shared/records.ts';
+import { inOrder, type Records } from '../stores/data.ts';
+
+export interface TreeItem {
+  id: string;
+  type: RecordRef['type'];
+  name: string;
+  /** Method of a request, or status of an example. */
+  badge: string;
+  /** Null for items that cannot be opened. */
+  children: TreeItem[] | null;
+}
+
+function groupBy<T>(items: Iterable<T>, keyOf: (item: T) => string): Map<string, T[]> {
+  const groups = new Map<string, T[]>();
+  for (const item of items) {
+    const key = keyOf(item);
+    const group = groups.get(key);
+    if (group) group.push(item);
+    else groups.set(key, [item]);
+  }
+  return groups;
+}
+
+/** Builds the sidebar tree of one workspace. */
+export function buildTree(records: Records, workspaceId: string): TreeItem[] {
+  const inside = groupBy(
+    [...records.folders.values(), ...records.requests.values()],
+    (item) => ('parentId' in item ? item.parentId : item.folderId) ?? item.projectId,
+  );
+  const examples = groupBy(records.examples.values(), (example) => example.requestId);
+
+  const childrenOf = (id: string): TreeItem[] =>
+    inOrder(inside.get(id) ?? []).map((item): TreeItem => {
+      const { name } = item;
+      if ('parentId' in item) {
+        return { id: item.id, type: 'folder', name, badge: '', children: childrenOf(item.id) };
+      }
+      const saved = inOrder(examples.get(item.id) ?? []).map((example): TreeItem => ({
+        id: example.id,
+        type: 'example',
+        name: example.name,
+        badge: String(example.status),
+        children: null,
+      }));
+      const children = saved.length > 0 ? saved : null;
+      return { id: item.id, type: 'request', name, badge: item.method, children };
+    });
+
+  return inOrder([...records.projects.values()].filter((p) => p.workspaceId === workspaceId)).map(
+    ({ id, name }) => ({ id, type: 'project', name, badge: '', children: childrenOf(id) }),
+  );
+}
+
+/** Where an item may be dropped. Main checks this again. */
+export function canDrop(item: TreeItem, parent: TreeItem | null): boolean {
+  if (item.type === 'project') return parent === null;
+  if (item.type === 'example') {
+    return parent?.children?.some((child) => child.id === item.id) ?? false;
+  }
+  return parent?.type === 'project' || parent?.type === 'folder';
+}

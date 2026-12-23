@@ -1,22 +1,40 @@
 import type { Db } from '../db/database.ts';
 import { getDeviceId } from './device.ts';
 import { EventBus } from './events.ts';
+import { HistoryService } from './history.ts';
+import { LibraryService } from './library.ts';
+import { LocalValues, type Encryptor } from './localValues.ts';
 import { RecordStore, type Actor } from './recordStore.ts';
 import { SettingsService } from './settings.ts';
+import { TabService } from './tabs.ts';
 import { WorkspaceService } from './workspaces.ts';
 
 export interface Services {
   events: EventBus;
   localActor: Actor;
+  localValues: LocalValues;
   settings: SettingsService;
   workspaces: WorkspaceService;
+  library: LibraryService;
+  tabs: TabService;
+  history: HistoryService;
 }
 
-export function createServices(db: Db): Services {
+export function createServices(db: Db, encryptor: Encryptor): Services {
   const events = new EventBus();
   const records = new RecordStore(db, events);
   const localActor: Actor = { deviceId: getDeviceId(db) };
+  const localValues = new LocalValues(db, encryptor);
   const workspaces = new WorkspaceService(records);
   workspaces.ensureOne(localActor);
-  return { events, localActor, settings: new SettingsService(db, events), workspaces };
+  return {
+    events,
+    localActor,
+    localValues,
+    settings: new SettingsService(db, events, localValues),
+    workspaces,
+    library: new LibraryService(db, records, workspaces),
+    tabs: new TabService(db),
+    history: new HistoryService(db, events),
+  };
 }

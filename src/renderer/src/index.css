@@ -13,6 +13,10 @@
   --accent: #0b6e69;
   --accent-ink: #ffffff;
   --danger: #b3261e;
+  --get: #1a7340;
+  --post: #8f5b00;
+  --put: #1f5fae;
+  --patch: #7a3e9d;
 }
 
 /* Main sets the theme on nativeTheme, which drives this query. */
@@ -29,6 +33,10 @@
     --accent: #55c2b8;
     --accent-ink: #0c1f1e;
     --danger: #ff9b92;
+    --get: #7fd19b;
+    --post: #e8b661;
+    --put: #8dbbf5;
+    --patch: #cfa3ea;
   }
 }
 
@@ -44,7 +52,12 @@
   --color-accent: var(--accent);
   --color-accent-ink: var(--accent-ink);
   --color-danger: var(--danger);
+  --color-get: var(--get);
+  --color-post: var(--post);
+  --color-put: var(--put);
+  --color-patch: var(--patch);
   --font-sans: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: ui-monospace, Menlo, Consolas, monospace;
 }
 
 @layer base {

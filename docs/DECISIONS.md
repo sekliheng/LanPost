@@ -27,3 +27,20 @@ Newest last. Each entry says what was chosen and why.
 18. **Imports include the `.ts` extension**, so Node can run source files directly in tests that need a separate process.
 19. **Packaged e2e tests are not possible** because the packaged app disables the debugging flag Playwright uses. E2e tests run the production bundles unpackaged; CI also launches the packaged app with `--smoke-test`.
 20. **Mac builds without a certificate are signed ad hoc.** Setting Electron's fuses breaks its original signature, and Apple Silicon then refuses to start the app. Setting `CSC_LINK` or `CSC_NAME` switches to real signing.
+
+## Phase 2
+
+21. **Every request opens a new connection.** Timings are then complete and comparable, at the cost of a little speed.
+22. **The timeout is the longest silence, not the total time**, so large downloads are not cut off.
+23. **An empty path variable stops the send** with a message, because the resulting address would be a different one.
+24. **JSON is indented without parsing it**, so large numbers, duplicate keys and key order stay as the server sent them. HTML is only coloured, not reformatted.
+25. **File bodies hold a file ID and name.** The path is in `local_values`. A copy on another computer shows the file as not found until one is chosen there.
+26. **The system's proxy is used by default.** SOCKS proxies are not supported.
+27. **History keeps the newest 5,000 requests per workspace** and lists 500; search covers all of them. It stores requests, not response bodies.
+28. **Examples hold up to 5 MB.** Larger responses can be saved to a file.
+29. **Undo restores exactly what one delete removed.** Deleted records are not purged yet.
+30. **Folders and requests share one order**, so they can be mixed freely.
+31. **Development runs use their own data folder and keychain entry** (`lanpost-dev`), so they cannot touch the data of an installed copy.
+32. **All Monaco features are loaded at start.** Its JSON support loads them later anyway, and features added after the first editor fail.
+33. **Test windows open without taking the focus.** Otherwise anything typed on the computer during a test run ends up in the test.
+34. **The tree also works by keyboard:** F2 renames, Shift+F10 opens the menu, Alt+Up and Alt+Down change the order. Moving into another folder needs the mouse for now.

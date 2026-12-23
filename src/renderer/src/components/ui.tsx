@@ -1,10 +1,12 @@
-import { Tooltip as RadixTooltip } from 'radix-ui';
+import { Check } from 'lucide-react';
+import { ContextMenu, Dialog, DropdownMenu, Tooltip as RadixTooltip } from 'radix-ui';
 import type { ComponentProps, ReactNode } from 'react';
 
 const buttonStyles = {
   primary: 'bg-accent text-accent-ink hover:opacity-90',
   secondary: 'border border-line bg-raised hover:bg-hover',
   danger: 'border border-line bg-raised text-danger hover:bg-hover',
+  quiet: 'text-muted hover:bg-hover hover:text-ink',
 };
 
 export function Button({
@@ -15,7 +17,7 @@ export function Button({
   return (
     <button
       type="button"
-      className={`inline-flex h-7 items-center gap-1.5 rounded px-3 font-medium disabled:opacity-50 ${buttonStyles[variant]} ${className}`}
+      className={`inline-flex h-7 shrink-0 items-center gap-1.5 rounded px-3 font-medium whitespace-nowrap disabled:opacity-50 ${buttonStyles[variant]} ${className}`}
       {...props}
     />
   );
@@ -62,3 +64,144 @@ export function Tooltip({
     </RadixTooltip.Root>
   );
 }
+
+export const inputStyle =
+  'h-7 min-w-0 rounded border border-line bg-canvas px-2 select-text placeholder:text-muted/70';
+
+export function Checkbox({
+  label,
+  className = '',
+  ...props
+}: ComponentProps<'input'> & { label: string }) {
+  return (
+    <input
+      type="checkbox"
+      aria-label={label}
+      className={`size-3.5 shrink-0 accent-accent ${className}`}
+      {...props}
+    />
+  );
+}
+
+export function Modal({
+  title,
+  onClose,
+  children,
+}: {
+  title: string;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <Dialog.Root open onOpenChange={(open) => !open && onClose()}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-40 bg-black/40" />
+        <Dialog.Content
+          aria-describedby={undefined}
+          className="fixed top-[20%] left-1/2 z-50 w-105 -translate-x-1/2 rounded-lg border border-line bg-raised p-4 shadow-xl"
+        >
+          <Dialog.Title className="mb-3 text-sm font-semibold">{title}</Dialog.Title>
+          {children}
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}
+
+export type MenuEntry =
+  | { label: string; run: () => void; danger?: boolean; disabled?: boolean; checked?: boolean }
+  | 'line';
+
+const menuStyle =
+  'z-50 min-w-44 rounded-md border border-line bg-raised p-1 shadow-lg max-h-96 overflow-y-auto';
+const menuItemStyle =
+  'flex h-7 items-center rounded px-2 outline-none data-highlighted:bg-hover data-disabled:opacity-50';
+
+/** The same entries work in a drop-down and a right-click menu. */
+function MenuEntries({
+  entries,
+  parts,
+}: {
+  entries: readonly MenuEntry[];
+  parts: Pick<typeof DropdownMenu, 'Item' | 'Separator'>;
+}) {
+  return entries.map((entry, index) =>
+    entry === 'line' ? (
+      <parts.Separator key={index} className="my-1 h-px bg-line" />
+    ) : (
+      <parts.Item
+        key={index}
+        disabled={entry.disabled ?? false}
+        // After the menu has closed and given focus back, so a dialog can take it.
+        onSelect={() => setTimeout(entry.run)}
+        className={`${menuItemStyle} ${entry.danger ? 'text-danger' : ''}`}
+      >
+        <span className="flex-1">{entry.label}</span>
+        {entry.checked && <Check size={14} className="ml-3 text-accent" />}
+      </parts.Item>
+    ),
+  );
+}
+
+export function Menu({
+  children,
+  entries,
+  align = 'start',
+}: {
+  /** The button that opens the menu. */
+  children: ReactNode;
+  entries: readonly MenuEntry[];
+  align?: 'start' | 'end';
+}) {
+  return (
+    <DropdownMenu.Root modal={false}>
+      <DropdownMenu.Trigger asChild>{children}</DropdownMenu.Trigger>
+      <DropdownMenu.Portal>
+        <DropdownMenu.Content align={align} sideOffset={4} className={menuStyle}>
+          <MenuEntries entries={entries} parts={DropdownMenu} />
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
+  );
+}
+
+export function RightClickMenu({
+  children,
+  entries,
+}: {
+  children: ReactNode;
+  entries: readonly MenuEntry[];
+}) {
+  return (
+    <ContextMenu.Root modal={false}>
+      <ContextMenu.Trigger asChild>{children}</ContextMenu.Trigger>
+      <ContextMenu.Portal>
+        <ContextMenu.Content className={menuStyle}>
+          <MenuEntries entries={entries} parts={ContextMenu} />
+        </ContextMenu.Content>
+      </ContextMenu.Portal>
+    </ContextMenu.Root>
+  );
+}
+
+export const tabStyle =
+  'h-8 px-2.5 text-muted border-b-2 border-transparent hover:text-ink data-[state=active]:text-ink data-[state=active]:border-accent';
+
+const methodColors: Record<string, string> = {
+  GET: 'text-get',
+  POST: 'text-post',
+  PUT: 'text-put',
+  PATCH: 'text-patch',
+  DELETE: 'text-danger',
+};
+
+export const methodColor = (method: string) => methodColors[method.toUpperCase()] ?? 'text-muted';
+
+export const statusColor = (status: number) =>
+  status < 300
+    ? 'text-get'
+    : status < 400
+      ? 'text-put'
+      : status < 500
+        ? 'text-post'
+        : 'text-danger';

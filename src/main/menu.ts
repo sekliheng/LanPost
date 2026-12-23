@@ -1,68 +1,72 @@
 import { app, Menu, type MenuItemConstructorOptions } from 'electron';
 import { APP_NAME } from '../shared/app.ts';
-import type { MenuCommand } from '../shared/ipc.ts';
+import type { Command } from '../shared/ipc.ts';
 
-export function installMenu(send: (command: MenuCommand) => void): void {
+type Item = MenuItemConstructorOptions;
+
+/** The page handles these shortcuts first. The menu shows them and covers clicks. */
+export function installMenu(send: (command: Command) => void): void {
   const isMac = process.platform === 'darwin';
-  const settings: MenuItemConstructorOptions = {
-    label: 'Settings…',
-    accelerator: 'CmdOrCtrl+,',
-    click: () => send('open-settings'),
+  const command = (label: string, name: Command, accelerator?: string): Item => ({
+    label,
+    ...(accelerator && { accelerator }),
+    click: () => send(name),
+  });
+  const line: Item = { type: 'separator' };
+  const settings = command('Settings…', 'open-settings', 'CmdOrCtrl+,');
+
+  const appMenu: Item = {
+    label: APP_NAME,
+    submenu: [
+      { role: 'about', label: `About ${APP_NAME}` },
+      line,
+      settings,
+      line,
+      { role: 'hide', label: `Hide ${APP_NAME}` },
+      { role: 'hideOthers' },
+      { role: 'unhide' },
+      line,
+      { role: 'quit', label: `Quit ${APP_NAME}` },
+    ],
   };
-  const template: MenuItemConstructorOptions[] = [
-    ...(isMac
-      ? [
-          {
-            label: APP_NAME,
-            submenu: [
-              { role: 'about', label: `About ${APP_NAME}` },
-              { type: 'separator' },
-              settings,
-              { type: 'separator' },
-              { role: 'hide', label: `Hide ${APP_NAME}` },
-              { role: 'hideOthers' },
-              { role: 'unhide' },
-              { type: 'separator' },
-              { role: 'quit', label: `Quit ${APP_NAME}` },
-            ],
-          } satisfies MenuItemConstructorOptions,
-        ]
-      : []),
-    {
-      label: 'File',
-      submenu: [
-        { label: 'New Workspace…', click: () => send('new-workspace') },
-        { type: 'separator' },
-        { label: 'Close Tab', accelerator: 'CmdOrCtrl+W', click: () => send('close-tab') },
-        ...(isMac
-          ? []
-          : ([
-              { type: 'separator' },
-              settings,
-              { type: 'separator' },
-              { role: 'quit' },
-            ] satisfies MenuItemConstructorOptions[])),
-      ],
-    },
-    { role: 'editMenu' },
-    {
-      label: 'View',
-      submenu: [
-        { role: 'resetZoom' },
-        { role: 'zoomIn' },
-        { role: 'zoomOut' },
-        { type: 'separator' },
-        { role: 'togglefullscreen' },
-        ...(app.isPackaged
-          ? []
-          : ([
-              { type: 'separator' },
-              { role: 'reload' },
-              { role: 'toggleDevTools' },
-            ] satisfies MenuItemConstructorOptions[])),
-      ],
-    },
-    { role: 'windowMenu' },
-  ];
-  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+  const developer: Item[] = [line, { role: 'reload' }, { role: 'toggleDevTools' }];
+
+  Menu.setApplicationMenu(
+    Menu.buildFromTemplate([
+      ...(isMac ? [appMenu] : []),
+      {
+        label: 'File',
+        submenu: [
+          command('New Request', 'new-tab', 'CmdOrCtrl+T'),
+          command('New Project…', 'new-project'),
+          command('New Workspace…', 'new-workspace'),
+          line,
+          command('Save', 'save', 'CmdOrCtrl+S'),
+          command('Close Tab', 'close-tab', 'CmdOrCtrl+W'),
+          ...(isMac ? [] : [line, settings, line, { role: 'quit' } as Item]),
+        ],
+      },
+      { role: 'editMenu' },
+      {
+        label: 'Request',
+        submenu: [command('Send', 'send', 'CmdOrCtrl+Enter')],
+      },
+      {
+        label: 'View',
+        submenu: [
+          command('Command Palette…', 'palette', 'CmdOrCtrl+K'),
+          command('Show or Hide Console', 'toggle-console', 'CmdOrCtrl+J'),
+          command('Move Response Beside or Below', 'toggle-layout'),
+          line,
+          { role: 'resetZoom' },
+          { role: 'zoomIn' },
+          { role: 'zoomOut' },
+          line,
+          { role: 'togglefullscreen' },
+          ...(app.isPackaged ? [] : developer),
+        ],
+      },
+      { role: 'windowMenu' },
+    ]),
+  );
 }

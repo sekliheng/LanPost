@@ -1,0 +1,60 @@
+import { useEffect, useState } from 'react';
+import type { FileRef } from '../../../shared/requests.ts';
+import { attempt } from '../lib/actions.ts';
+import { api, unwrap } from '../lib/api.ts';
+import { Button } from './ui.tsx';
+
+/** Shows a chosen file by name. Only main knows where it is. */
+export function FileField({
+  file,
+  label,
+  onChange,
+}: {
+  file: FileRef | null;
+  label: string;
+  onChange: (file: FileRef | null) => void;
+}) {
+  const [isKnown, setKnown] = useState(true);
+  const fileId = file?.fileId;
+
+  useEffect(() => {
+    if (!fileId) return;
+    let isCurrent = true;
+    attempt(async () => {
+      const known = await unwrap(api.getKnownFiles([fileId]));
+      if (isCurrent) setKnown(known.includes(fileId));
+    });
+    return () => {
+      isCurrent = false;
+    };
+  }, [fileId]);
+
+  const choose = () =>
+    attempt(async () => {
+      const chosen = await unwrap(api.chooseFile({}));
+      if (!chosen) return;
+      setKnown(true);
+      onChange(chosen);
+    });
+
+  return (
+    <div className="flex min-w-0 flex-1 items-center gap-2 px-2">
+      <Button
+        className="h-6 px-2 text-xs"
+        aria-label={`Choose a file for ${label}`}
+        onClick={choose}
+      >
+        {file ? 'Change' : 'Choose file'}
+      </Button>
+      {file && <span className="min-w-0 truncate select-text">{file.fileName}</span>}
+      {file && !isKnown && (
+        <span className="shrink-0 text-xs text-danger">Not found on this computer</span>
+      )}
+      {file && (
+        <Button variant="quiet" className="ml-auto h-6 px-2 text-xs" onClick={() => onChange(null)}>
+          Remove
+        </Button>
+      )}
+    </div>
+  );
+}
