@@ -138,6 +138,14 @@ function TabHandle({ tab, isActive }: { tab: Tab; isActive: boolean }) {
       <Tabs.Trigger
         value={tab.id}
         title={name}
+        aria-keyshortcuts="Delete"
+        onKeyDown={(event) => {
+          if (event.key !== 'Delete') return;
+          const list = event.currentTarget.closest('[role=tablist]');
+          closeTab(tab.id);
+          // The focus stays in the list, unless a dialog asks about unsaved changes.
+          setTimeout(() => list?.querySelector<HTMLElement>('[aria-selected=true]')?.focus());
+        }}
         className="flex h-full min-w-0 flex-1 items-center gap-1.5 pr-1.5 pl-3"
       >
         {tab.kind === 'request' && (
@@ -146,9 +154,12 @@ function TabHandle({ tab, isActive }: { tab: Tab; isActive: boolean }) {
         <span className="truncate">{name}</span>
         {isDirty && <span className="sr-only">, not saved</span>}
       </Tabs.Trigger>
+      {/* A tab list may only hold tabs. By keyboard, Delete closes the tab that has the focus. */}
       <button
         type="button"
-        aria-label={`Close ${name}`}
+        aria-hidden
+        tabIndex={-1}
+        title={`Close ${name}`}
         onClick={() => closeTab(tab.id)}
         className="flex size-4.5 shrink-0 items-center justify-center rounded text-muted hover:bg-hover hover:text-ink"
       >

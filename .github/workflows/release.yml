@@ -1,0 +1,82 @@
+# Builds the installers, then installs and starts each one. Nothing is published:
+# the installers are attached to the run, for 30 days.
+name: Installers
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      # Each one is optional. See docs/RELEASING.md.
+      - name: Read signing secrets
+        shell: bash
+        env:
+          MAC: ${{ runner.os == 'macOS' }}
+          MAC_CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
+          MAC_CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
+          WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+          WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          give() { if [ -n "$2" ]; then printf '%s=%s\n' "$1" "$2" >> "$GITHUB_ENV"; fi; }
+          if [ "$MAC" = true ]; then
+            give CSC_LINK "$MAC_CSC_LINK"
+            give CSC_KEY_PASSWORD "$MAC_CSC_KEY_PASSWORD"
+            give APPLE_ID "$APPLE_ID"
+            give APPLE_APP_SPECIFIC_PASSWORD "$APPLE_APP_SPECIFIC_PASSWORD"
+            give APPLE_TEAM_ID "$APPLE_TEAM_ID"
+          else
+            give CSC_LINK "$WIN_CSC_LINK"
+            give CSC_KEY_PASSWORD "$WIN_CSC_KEY_PASSWORD"
+          fi
+      - run: npm run dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installers-${{ runner.os }}
+          path: |
+            dist/*.dmg
+            dist/*.exe
+          if-no-files-found: error
+          retention-days: 30
+
+  test:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-latest, from: macOS }
+          - { os: macos-15-intel, from: macOS }
+          - { os: windows-latest, from: Windows }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v8
+        with:
+          name: installers-${{ matrix.from }}
+          path: dist
+      - run: npm run test:installer

@@ -51,6 +51,7 @@ export type OpenDialog =
   | { kind: 'save-document'; documentId: string | null; tabId: string | null; then?: () => void }
   /** Scripts from someone else that would run now. `run` starts it once they are allowed. */
   | { kind: 'approve-scripts'; scripts: readonly ScriptToApprove[]; run: () => void }
+  | { kind: 'move'; itemId: string; name: string }
   | { kind: 'share'; rootId: string }
   | { kind: 'import' }
   | { kind: 'export'; projectId: string; format?: ExportFormat }

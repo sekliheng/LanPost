@@ -21,6 +21,8 @@ export default {
   productName: APP_NAME,
   directories: { output: 'dist', buildResources: 'build' },
   files: appFiles,
+  // The app is in English only, so Chromium's other translations are left out.
+  electronLanguages: ['en', 'en-US'],
   asarUnpack: ['**/*.node'],
   // better-sqlite3 ships ready-made binaries that work in any Electron version.
   npmRebuild: false,
@@ -32,17 +34,25 @@ export default {
     onlyLoadAppFromAsar: true,
     grantFileProtocolExtraPrivileges: false,
   },
+  // For example LanPost-1.0.0-mac-arm64.dmg.
+  artifactName: '${productName}-${version}-${os}-${arch}.${ext}',
   mac: {
     category: 'public.app-category.developer-tools',
-    target: 'dmg',
+    target: { target: 'dmg', arch: ['arm64', 'x64'] },
     // Without these, macOS blocks finding and reaching other computers.
     extendInfo: {
       NSLocalNetworkUsageDescription: `${APP_NAME} finds and connects to people on your network that you share projects with.`,
       NSBonjourServices: ['_lanpost._tcp'],
     },
+    // Notarized as well if the APPLE_ variables are set. See docs/RELEASING.md.
     hardenedRuntime: hasCertificate,
     ...(hasCertificate ? {} : { identity: '-' }),
     files: [...appFiles, `!${sqlite}/prebuilds/win32*`],
   },
-  win: { target: 'nsis', files: [...appFiles, `!${sqlite}/prebuilds/darwin*`] },
+  win: {
+    target: { target: 'nsis', arch: ['x64'] },
+    files: [...appFiles, `!${sqlite}/prebuilds/{darwin*,win32-arm64*}`],
+  },
+  // Installs for one user, so it never needs an administrator. Data is kept when it is removed.
+  nsis: { oneClick: true, perMachine: false, deleteAppDataOnUninstall: false },
 };

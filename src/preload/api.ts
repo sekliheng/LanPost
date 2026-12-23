@@ -69,6 +69,7 @@ export interface PreloadApi {
   joinDevice: Call<'lan:join'>;
   confirmJoin: Call<'lan:confirmJoin'>;
   cancelJoin: Call<'lan:cancelJoin'>;
+  checkFirewall: Call<'lan:checkFirewall'>;
   reconnect: Call<'lan:reconnect'>;
   leaveRoot: Call<'lan:leave'>;
   setViewing: Call<'lan:viewing'>;

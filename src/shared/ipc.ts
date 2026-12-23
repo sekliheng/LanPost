@@ -344,6 +344,8 @@ export const ipcContract = {
   },
   'lan:confirmJoin': { input: nothing, output: noAnswer },
   'lan:cancelJoin': { input: nothing, output: noAnswer },
+  /** Looks at the firewall again. */
+  'lan:checkFirewall': { input: nothing, output: noAnswer },
   'lan:reconnect': { input: byPeer, output: noAnswer },
   'lan:leave': { input: byRoot, output: noAnswer },
   'lan:viewing': {

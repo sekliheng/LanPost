@@ -338,7 +338,7 @@ function Results({ run: { runId, state, total, results } }: { run: RunView }) {
     <Button
       variant="quiet"
       aria-pressed={onlyFailed === isFailed}
-      className={`h-6 px-2 text-xs ${onlyFailed === isFailed ? 'bg-selected text-ink' : ''}`}
+      className="h-6 px-2 text-xs"
       onClick={() => {
         setOnlyFailed(isFailed);
         setPage(undefined);

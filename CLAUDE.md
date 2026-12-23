@@ -5,6 +5,8 @@ Local-first desktop API client (macOS, Windows) with direct computer-to-computer
 - Phases and progress: `docs/PLAN.md`
 - Choices and reasons: `docs/DECISIONS.md`
 - What scripts can do: `docs/SCRIPTING.md`
+- For users: `docs/USER_GUIDE.md` (keep it true when features change)
+- Installers and signing: `docs/RELEASING.md`
 
 ## How we work
 
@@ -39,7 +41,7 @@ Keep this list true as scripts change.
 | `npm run test:e2e` | Playwright against the built app |
 | `npm run build` | Production bundles |
 | `npm run package` then `npm run test:package` | Unpacked app, then a check of its files and that it starts |
-| `npm run dist` | Installer for the current OS |
+| `npm run dist` then `npm run test:installer` | Installers for the current OS, then a check that they install and start |
 
 ## Layout
 

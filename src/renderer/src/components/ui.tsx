@@ -1,12 +1,12 @@
 import { Check } from 'lucide-react';
 import { ContextMenu, Dialog, DropdownMenu, Tooltip as RadixTooltip } from 'radix-ui';
-import type { ComponentProps, ReactNode } from 'react';
+import { useRef, type ComponentProps, type ReactNode } from 'react';
 
 const buttonStyles = {
   primary: 'bg-accent text-accent-ink hover:opacity-90',
   secondary: 'border border-line bg-raised hover:bg-hover',
   danger: 'border border-line bg-raised text-danger hover:bg-hover',
-  quiet: 'text-muted hover:bg-hover hover:text-ink',
+  quiet: 'text-muted hover:bg-hover hover:text-ink aria-pressed:bg-selected aria-pressed:text-ink',
 };
 
 export function Button({
@@ -66,7 +66,7 @@ export function Tooltip({
 }
 
 export const inputStyle =
-  'h-7 min-w-0 rounded border border-line bg-canvas px-2 select-text placeholder:text-muted/70';
+  'h-7 min-w-0 rounded border border-line bg-canvas px-2 select-text placeholder:text-muted';
 
 export function Checkbox({
   label,
@@ -127,11 +127,30 @@ const menuStyle =
 const menuItemStyle =
   'flex h-7 items-center rounded px-2 outline-none data-highlighted:bg-hover data-disabled:opacity-50';
 
+/**
+ * Runs the chosen entry once the menu has given the focus back. Any earlier, and the focus
+ * would leave the dialog that the entry opens.
+ */
+function useChoice() {
+  const chosen = useRef<() => void>(undefined);
+  return {
+    choose: (run: () => void) => {
+      chosen.current = run;
+    },
+    onCloseAutoFocus: () => {
+      if (chosen.current) setTimeout(chosen.current);
+      chosen.current = undefined;
+    },
+  };
+}
+
 /** The same entries work in a drop-down and a right-click menu. */
 function MenuEntries({
   entries,
   parts,
+  choose,
 }: {
+  choose: (run: () => void) => void;
   entries: readonly MenuEntry[];
   parts: Pick<typeof DropdownMenu, 'Item' | 'Separator'>;
 }) {
@@ -142,8 +161,7 @@ function MenuEntries({
       <parts.Item
         key={index}
         disabled={entry.disabled ?? false}
-        // After the menu has closed and given focus back, so a dialog can take it.
-        onSelect={() => setTimeout(entry.run)}
+        onSelect={() => choose(entry.run)}
         className={`${menuItemStyle} ${entry.danger ? 'text-danger' : ''}`}
       >
         <span className="flex-1">{entry.label}</span>
@@ -163,12 +181,13 @@ export function Menu({
   entries: readonly MenuEntry[];
   align?: 'start' | 'end';
 }) {
+  const { choose, onCloseAutoFocus } = useChoice();
   return (
     <DropdownMenu.Root modal={false}>
       <DropdownMenu.Trigger asChild>{children}</DropdownMenu.Trigger>
       <DropdownMenu.Portal>
-        <DropdownMenu.Content align={align} sideOffset={4} className={menuStyle}>
-          <MenuEntries entries={entries} parts={DropdownMenu} />
+        <DropdownMenu.Content {...{ align, onCloseAutoFocus }} sideOffset={4} className={menuStyle}>
+          <MenuEntries entries={entries} parts={DropdownMenu} choose={choose} />
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>
@@ -182,12 +201,13 @@ export function RightClickMenu({
   children: ReactNode;
   entries: readonly MenuEntry[];
 }) {
+  const { choose, onCloseAutoFocus } = useChoice();
   return (
     <ContextMenu.Root modal={false}>
       <ContextMenu.Trigger asChild>{children}</ContextMenu.Trigger>
       <ContextMenu.Portal>
-        <ContextMenu.Content className={menuStyle}>
-          <MenuEntries entries={entries} parts={ContextMenu} />
+        <ContextMenu.Content onCloseAutoFocus={onCloseAutoFocus} className={menuStyle}>
+          <MenuEntries entries={entries} parts={ContextMenu} choose={choose} />
         </ContextMenu.Content>
       </ContextMenu.Portal>
     </ContextMenu.Root>

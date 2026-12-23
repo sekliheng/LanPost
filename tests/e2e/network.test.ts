@@ -70,7 +70,7 @@ test('joins from the list after both compare fingerprints', async ({ launch }) =
   await createProject(a, 'Shop');
   await turnOn(a);
   await turnOn(b);
-  await b.getByRole('button', { name: `Ask Ann ${id} to join` }).click({ timeout: 20_000 });
+  await b.getByRole('button', { name: `Ask to join Ann ${id}` }).click({ timeout: 20_000 });
   const question = a.getByRole('alert', { name: 'Bob wants to join' });
   await expect(question).toBeVisible();
   const read = (page: Page, label: string) =>

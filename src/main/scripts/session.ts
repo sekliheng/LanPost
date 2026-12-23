@@ -13,8 +13,8 @@ export interface ScriptSession {
   close(): void;
 }
 
-/** The engine stops scripts itself. This is for when it cannot. */
-const LAST_RESORT_MS = SCRIPT_TIME_MS + 3_000;
+/** The engine stops scripts itself. This is for when it cannot. Starting it may be slow too. */
+const LAST_RESORT_MS = SCRIPT_TIME_MS + 25_000;
 
 /** Keeps scripts off the main thread, so they can always be stopped. */
 export class WorkerSession implements ScriptSession {

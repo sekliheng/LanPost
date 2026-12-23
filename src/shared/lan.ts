@@ -41,6 +41,18 @@ export const personSchema = z.object({
 });
 export type Person = z.infer<typeof personSchema>;
 
+/** Whether the Windows firewall lets others connect to us, as far as we can tell. */
+export const firewallStatusSchema = z.enum([
+  'unknown',
+  'ok',
+  'blocked',
+  /** There is no rule yet, so Windows has not asked or got no answer. */
+  'not_allowed',
+  /** Allowed, but not on the kind of network that is in use now. */
+  'other_network',
+]);
+export type FirewallStatus = z.infer<typeof firewallStatusSchema>;
+
 export const lanStateSchema = z.object({
   status: z.enum(['off', 'starting', 'on', 'error']),
   /** Why sharing could not be turned on. */
@@ -49,6 +61,7 @@ export const lanStateSchema = z.object({
   isIdentityLost: z.boolean(),
   /** The system refused to send to the local network. */
   isNetworkBlocked: z.boolean(),
+  firewall: firewallStatusSchema,
   /** The port in use, which differs from the setting if that one was taken. */
   port: z.number().int().nullable(),
   addresses: z.array(z.string()),

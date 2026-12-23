@@ -118,3 +118,13 @@ Newest last. Each entry says what was chosen and why.
 91. **Project and folder scripts save as you type.** In a shared project, one that seems to hold a secret waits until the user agrees.
 92. **A run belongs to its tab.** Closing the tab, or changing workspace, stops it and forgets the results. Runs are not in the history, and response bodies are not kept.
 93. **A run reads its requests and scripts once, at the start**, so edits made meanwhile do not change it halfway. The limit is 50,000 requests.
+
+## Phase 8
+
+94. **Both Mac versions are built on Apple Silicon.** The database library ships ready-made files for each system, so nothing has to be compiled. CI starts the Intel one on an Intel Mac.
+95. **The Windows installer is for one user**, so it needs no administrator. Removing the app keeps the data.
+96. **Installers are attached to the CI run, not published.** Signing and notarization turn on when their variables are set. Neither has been tried, as that needs paid certificates.
+97. **On Windows, the app reads the firewall rules** through PowerShell, a few seconds after sharing is turned on, and explains what to change. It never changes them itself. If they cannot be read, only the general help is shown.
+98. **The code editor loads when it is first shown.** On an M-series Mac with 8 GB this cut the start from 0.8 to 0.6 seconds, and from 1.3 to 0.8 seconds with 5,000 requests.
+99. **The time limit of a script starts when the script does**, not while the engine loads, or slow computers would stop scripts that did nothing wrong.
+100.  **Accessibility is checked by axe-core** on the main screens in both themes, against WCAG 2.2 AA. "Move to…" does by keyboard what dragging does. The close buttons on tabs are for the mouse only, as a tab list may hold nothing but tabs; Delete does the same.

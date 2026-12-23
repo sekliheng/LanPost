@@ -108,6 +108,43 @@ export function canDrop(
   return parent.type === 'project' || parent.type === 'folder';
 }
 
+export interface MoveTarget {
+  type: 'project' | 'folder';
+  id: string;
+  name: string;
+  depth: number;
+}
+
+/** Every other place an item can be moved to. A folder cannot go inside itself. */
+export function listTargets(
+  tree: readonly TreeItem[],
+  itemId: string,
+  isEditable: (item: TreeItem) => boolean,
+): { item: RecordRef | undefined; targets: MoveTarget[] } {
+  const find = (items: readonly TreeItem[], parent?: TreeItem): [TreeItem, string?] | undefined => {
+    for (const item of items) {
+      if (item.id === itemId) return [item, parent?.id];
+      const found = find(item.children ?? [], item);
+      if (found) return found;
+    }
+    return undefined;
+  };
+  const [item, parentId] = find(tree) ?? [];
+  if (!item || item.type === 'group') return { item: undefined, targets: [] };
+  const visit = (items: readonly TreeItem[], depth: number): MoveTarget[] =>
+    items.flatMap((place) => {
+      if (place.id === itemId) return [];
+      const { id, name, type } = place;
+      const isPlace = type === 'project' || type === 'folder';
+      const isTarget = isPlace && id !== parentId && canDrop(item, place, isEditable);
+      return [
+        ...(isTarget ? [{ type, id, name, depth }] : []),
+        ...visit(place.children ?? [], isPlace ? depth + 1 : depth),
+      ];
+    });
+  return { item: { type: item.type, id: item.id }, targets: visit(tree, 0) };
+}
+
 export interface RunRow {
   type: 'folder' | 'request';
   id: string;

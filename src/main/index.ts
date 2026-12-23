@@ -17,6 +17,7 @@ import { OAuthService } from './http/oauth.ts';
 import { RunnerService } from './http/runner.ts';
 import { HttpService } from './http/service.ts';
 import { registerIpc, sendToWindows } from './ipc/register.ts';
+import { checkWindowsFirewall } from './lan/firewall.ts';
 import { startBonjour } from './lan/discovery.ts';
 import { LanService } from './lan/service.ts';
 import { WorkerSession } from './scripts/session.ts';
@@ -106,6 +107,10 @@ function run(profile: string, isInBackground: boolean): void {
   const lan = new LanService(services, {
     bindAddress: isInBackground ? loopback : '0.0.0.0',
     addresses: () => (isInBackground ? [loopback] : localAddresses()),
+    ...(!isInBackground &&
+      process.platform === 'win32' && {
+        checkFirewall: () => checkWindowsFirewall(process.execPath),
+      }),
     startDiscovery: startBonjour(() => [
       ...(isInBackground ? [] : localAddresses()),
       ...(app.isPackaged ? [] : [loopback]),
@@ -168,8 +173,29 @@ async function reportSmokeTest(window: BrowserWindow): Promise<void> {
     await new Promise((resolve) => setTimeout(resolve, 250));
     passed = await window.webContents.executeJavaScript(shown).catch(() => false);
   }
-  console.log(passed ? 'Smoke test passed' : 'Smoke test failed: the UI did not load');
+  if (!passed) console.log('Smoke test failed: the UI did not load');
+  else if (!(await canRunScripts())) {
+    passed = false;
+    console.log('Smoke test failed: a script did not run');
+  } else console.log('Smoke test passed');
   app.exit(passed ? 0 : 1);
+}
+
+/** Scripts run in a worker with WebAssembly, which packaging or signing could break. */
+async function canRunScripts(): Promise<boolean> {
+  const session = new WorkerSession();
+  const none = { local: [], data: [], environment: null, project: null, global: [] };
+  const output = await session.run(
+    {
+      ...{ kind: 'preRequest', source: "console.log('ran')", response: null },
+      info: { requestName: '', requestId: null, iteration: 0, iterationCount: 1 },
+      ...{ environmentName: null, variables: none },
+      request: { method: 'GET', url: '', headers: [], body: { mode: 'none' } },
+    },
+    new AbortController().signal,
+  );
+  session.close();
+  return output.logs[0]?.text === 'ran';
 }
 
 /** Opens the database. If it is damaged, asks what to do and never deletes the damaged file. */

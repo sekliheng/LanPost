@@ -47,7 +47,7 @@ export function ScriptsEditor({
               key={option}
               variant="quiet"
               aria-pressed={kind === option}
-              className={`h-6 px-2 text-xs ${kind === option ? 'bg-selected text-ink' : ''}`}
+              className="h-6 px-2 text-xs"
               onClick={() => setKind(option)}
             >
               {scriptKindLabels[option]}

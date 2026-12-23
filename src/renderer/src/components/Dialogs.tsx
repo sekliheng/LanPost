@@ -20,6 +20,7 @@ import { CommandPalette, RequestPicker } from './CommandPalette.tsx';
 import { ConflictDialog } from './ConflictDialog.tsx';
 import { ExportDialog } from './ExportDialog.tsx';
 import { ImportDialog } from './ImportDialog.tsx';
+import { MoveDialog } from './MoveDialog.tsx';
 import { ShareDialog } from './ShareDialog.tsx';
 import { Button, inputStyle, Modal } from './ui.tsx';
 
@@ -53,6 +54,8 @@ export function Dialogs() {
       return <SaveRequestDialog {...dialog} />;
     case 'approve-scripts':
       return <ApproveScriptsDialog {...dialog} />;
+    case 'move':
+      return <MoveDialog {...dialog} />;
     case 'share':
       return <ShareDialog rootId={dialog.rootId} />;
     case 'import':

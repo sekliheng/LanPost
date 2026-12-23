@@ -68,6 +68,7 @@ const api: PreloadApi = {
   joinDevice: (input) => invoke('lan:join', input),
   confirmJoin: () => invoke('lan:confirmJoin'),
   cancelJoin: () => invoke('lan:cancelJoin'),
+  checkFirewall: () => invoke('lan:checkFirewall'),
   reconnect: (input) => invoke('lan:reconnect', input),
   leaveRoot: (input) => invoke('lan:leave', input),
   setViewing: (input) => invoke('lan:viewing', input),

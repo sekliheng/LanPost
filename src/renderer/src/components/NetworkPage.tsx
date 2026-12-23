@@ -1,7 +1,7 @@
 import { AlertTriangle } from 'lucide-react';
 import { useState } from 'react';
 import { APP_NAME } from '../../../shared/app.ts';
-import type { LanPeer, Role } from '../../../shared/lan.ts';
+import type { FirewallStatus, LanPeer, Role } from '../../../shared/lan.ts';
 import { attempt, openShare, updateSettings } from '../lib/actions.ts';
 import { api, unwrap } from '../lib/api.ts';
 import { describePeer, nameOfRoot } from '../lib/sharing.ts';
@@ -14,7 +14,10 @@ import { Button, Checkbox, inputStyle } from './ui.tsx';
 export function NetworkPage() {
   const lan = useReady((s) => s.lan);
   const isWanted = useReady((s) => s.settings.lanEnabled);
-  const { status, error, device, port, addresses } = lan;
+  const isMac = useReady((s) => s.info.platform === 'darwin');
+  const { status, error, device, port, addresses, firewall } = lan;
+  // Someone who is connected proves that it works.
+  const isReached = lan.peers.some(({ isOnline }) => isOnline);
   return (
     <div className="max-w-2xl p-8">
       <h1 className="text-lg font-semibold">Network</h1>
@@ -31,6 +34,12 @@ export function NetworkPage() {
         />
         Share on the local network
       </label>
+      {!isMac && status === 'off' && (
+        <p className="mb-2 text-muted">
+          The first time, Windows asks whether {APP_NAME} may use your networks. Choose Allow, so
+          that others can connect to you. This may need an administrator.
+        </p>
+      )}
       <div role="status" className="mb-6 text-muted select-text">
         {status === 'off' &&
           (device.name === null
@@ -45,6 +54,9 @@ export function NetworkPage() {
       </div>
       {lan.isIdentityLost && <LostIdentity />}
       {lan.isNetworkBlocked && <Blocked />}
+      {!isReached && firewall !== 'ok' && firewall !== 'unknown' && (
+        <FirewallHelp status={firewall} />
+      )}
 
       <Section
         id="device"
@@ -126,6 +138,22 @@ const Blocked = () => (
   </div>
 );
 
+const firewallHelp: Record<Exclude<FirewallStatus, 'ok' | 'unknown'>, string> = {
+  blocked: `Windows Firewall blocks ${APP_NAME}, so others cannot connect to you. Open Windows Security, Firewall & network protection, Allow an app through firewall. Choose Change settings, and tick Private for ${APP_NAME}.`,
+  not_allowed: `Windows Firewall may keep others from connecting to you. If Windows asks about ${APP_NAME}, choose Allow. If it does not ask, open Windows Security, Firewall & network protection, Allow an app through firewall, and add ${APP_NAME}.`,
+  other_network: `Windows Firewall allows ${APP_NAME}, but not on the kind of network you use now. For your home or office network, open Settings, Network & internet, the properties of your network, and choose Private network.`,
+};
+
+const FirewallHelp = ({ status }: { status: keyof typeof firewallHelp }) => (
+  <div role="alert" className="mb-6 flex gap-2 rounded border border-danger/50 p-3">
+    <AlertTriangle size={15} className="mt-0.5 shrink-0 text-danger" />
+    <div>
+      <p className="mb-2">{firewallHelp[status]} You can still join others.</p>
+      <Button onClick={() => attempt(() => unwrap(api.checkFirewall()))}>Check again</Button>
+    </div>
+  </div>
+);
+
 function Join() {
   const nearby = useReady((s) => s.lan.nearby);
   const peers = useReady((s) => s.lan.peers);
@@ -174,7 +202,7 @@ function Join() {
                   <span className="text-xs text-muted">Joined</span>
                 ) : (
                   <Button
-                    aria-label={`Ask ${device.name} to join`}
+                    aria-label={`Ask to join ${device.name}`}
                     onClick={() => join({ kind: 'nearby', deviceId: device.deviceId })}
                   >
                     Ask to join

@@ -145,7 +145,7 @@ test('does not change a saved password until the request is saved', async ({ lau
   await token.fill('second');
   await send(page);
   await expect(responseBody(page)).toContainText('Bearer second');
-  await page.getByRole('button', { name: 'Close Ping' }).click();
+  await page.getByTitle('Close Ping').click();
   await page.getByRole('button', { name: 'Don’t save' }).click();
   await sidebar(page).getByText('Ping', { exact: true }).dblclick();
   await send(page);

@@ -239,11 +239,24 @@ describe('the sandbox', () => {
     'JSON.parse("[".repeat(1e5))',
     'for (let i = 0; i < 20000; i++) pm.globals.set("k" + i, i);',
     'let s = "x"; while (s.length < 2e6) s += s; pm.globals.set("a", s);',
-  ])('limits memory, recursion and output: %s', async (source) => {
-    const { error } = await runInSandbox(input(source), { timeMs: 3_000, memoryMb: 32 });
-    expect(error).not.toBeNull();
-    // The next script is not affected.
-    expect((await pre('console.log("fine")')).logs[0]?.text).toBe('fine');
+  ])(
+    'limits memory, recursion and output: %s',
+    async (source) => {
+      const { error } = await runInSandbox(input(source), { timeMs: 3_000, memoryMb: 32 });
+      expect(error).not.toBeNull();
+      // The next script is not affected.
+      expect((await pre('console.log("fine")')).logs[0]?.text).toBe('fine');
+      // Longer than usual, as a script may use all of its time on a busy computer.
+    },
+    15_000,
+  );
+
+  it('does not count the time it takes to start the engine', async () => {
+    const { error, logs } = await runInSandbox(input('console.log("ran")'), {
+      ...{ timeMs: 5, memoryMb: 32 },
+    });
+    expect(error).toBeNull();
+    expect(logs[0]?.text).toBe('ran');
   });
 
   it('explains endless recursion', async () => {

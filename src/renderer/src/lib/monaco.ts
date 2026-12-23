@@ -20,15 +20,19 @@ self.MonacoEnvironment = {
   getWorker: (_id, label) => (label === 'json' ? new JsonWorker() : new EditorWorker()),
 };
 
-const defineTheme = (name: string, base: 'vs' | 'vs-dark', background: string) =>
+const defineTheme = (name: string, base: 'vs' | 'vs-dark', background: string, muted: string) =>
   monaco.editor.defineTheme(name, {
     base,
     inherit: true,
     rules: [],
-    colors: { 'editor.background': background, 'editorGutter.background': background },
+    colors: {
+      'editor.background': background,
+      'editorGutter.background': background,
+      'editor.placeholder.foreground': muted,
+    },
   });
-defineTheme('app-light', 'vs', '#ffffff');
-defineTheme('app-dark', 'vs-dark', '#15191c');
+defineTheme('app-light', 'vs', '#ffffff', '#586668');
+defineTheme('app-dark', 'vs-dark', '#15191c', '#98a5ab');
 
 const dark = window.matchMedia('(prefers-color-scheme: dark)');
 const applyTheme = () => monaco.editor.setTheme(dark.matches ? 'app-dark' : 'app-light');

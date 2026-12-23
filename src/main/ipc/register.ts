@@ -141,6 +141,7 @@ export function registerIpc(dependencies: Dependencies): void {
     },
     'lan:confirmJoin': () => lan.confirmJoin(),
     'lan:cancelJoin': () => lan.cancelJoin(),
+    'lan:checkFirewall': () => lan.checkFirewall(),
     'lan:reconnect': ({ peerId }) => lan.reconnect(peerId),
     'lan:leave': ({ rootId }) => lan.leave(rootId),
     'lan:viewing': ({ item }) => lan.setViewing(item),

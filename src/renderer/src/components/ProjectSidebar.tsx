@@ -117,6 +117,9 @@ function entriesFor(item: TreeItem, sharedIds: ReadonlySet<string>): MenuEntry[]
     [
       ...(canChange ? [{ label: 'Rename…', run: () => renameItem(ref, name) }] : []),
       ...(canChange && !isRoot ? [{ label: 'Duplicate', run: () => duplicateItem(ref) }] : []),
+      ...(canChange && !isRoot && (type === 'folder' || type === 'request' || type === 'document')
+        ? [{ label: 'Move to…', run: () => openDialog({ kind: 'move', itemId: id, name }) }]
+        : []),
       ...(isRoot && type === 'project'
         ? [{ label: 'Duplicate to my projects', run: () => duplicateItem(ref) }]
         : []),
@@ -238,8 +241,10 @@ export function ProjectSidebar() {
               event.stopPropagation();
             }}
             onContextMenuCapture={(event) => {
-              const row = (event.target as Element).closest('[data-item-id]');
-              // The keyboard menu key acts on the focused row.
+              const target = event.target as Element;
+              // The keyboard acts on the row around it, which has the focus.
+              const row =
+                target.closest('[data-item-id]') ?? target.querySelector(':scope > [data-item-id]');
               const node = row
                 ? tree.current?.get(row.getAttribute('data-item-id'))
                 : event.button !== 2 && tree.current?.focusedNode;

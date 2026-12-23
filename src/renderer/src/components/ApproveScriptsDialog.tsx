@@ -1,12 +1,15 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { scriptKindLabels, type ScriptToApprove } from '../../../shared/scripts.ts';
 import { attempt } from '../lib/actions.ts';
 import { api, unwrap } from '../lib/api.ts';
 import { personName } from '../lib/sharing.ts';
 import { closeDialog } from '../stores/ui.ts';
 import { CodeEditor } from './CodeEditor.tsx';
-import { DiffEditor } from './DiffEditor.tsx';
 import { Button, Modal } from './ui.tsx';
+
+const DiffEditor = lazy(async () => ({
+  default: (await import('./DiffEditor.tsx')).DiffEditor,
+}));
 
 const titleOf = ({ name, kind }: ScriptToApprove) => `${name} · ${scriptKindLabels[kind]}`;
 
@@ -94,12 +97,14 @@ export function ApproveScriptsDialog({
             value={script.source}
           />
         ) : (
-          <DiffEditor
-            label={titleOf(script)}
-            language="javascript"
-            before={script.previous}
-            after={script.source}
-          />
+          <Suspense>
+            <DiffEditor
+              label={titleOf(script)}
+              language="javascript"
+              before={script.previous}
+              after={script.source}
+            />
+          </Suspense>
         )}
       </div>
       <div className="mt-4 flex items-center justify-end gap-2">

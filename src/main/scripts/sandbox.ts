@@ -25,6 +25,8 @@ delete globalThis.EventTarget;`;
 
 /** Larger values let endless recursion reach the end of the thread's own stack. */
 const STACK_BYTES = 256 * 1024;
+/** For loading the engine's own code, before the script starts. */
+const SETUP_MS = 20_000;
 /** For collecting what the script did after it was stopped. */
 const FINISH_MS = 500;
 const MAX_OUTPUT = 64 * 1024 * 1024;
@@ -47,7 +49,7 @@ export async function runInSandbox(
 ): Promise<ScriptOutput> {
   loading ??= newQuickJSWASMModuleFromVariant(variant);
   const runtime = (await loading).newRuntime();
-  let deadline = Date.now() + limits.timeMs;
+  let deadline = Date.now() + SETUP_MS;
   runtime.setMemoryLimit(limits.memoryMb * 1024 * 1024);
   runtime.setMaxStackSize(STACK_BYTES);
   runtime.setInterruptHandler(() => Date.now() > deadline);
@@ -66,6 +68,8 @@ export async function runInSandbox(
     text.dispose();
     start.dispose();
     try {
+      // Setting up can take a while on a slow computer, and is not the fault of the script.
+      deadline = Date.now() + limits.timeMs;
       stopped = runScript(context, hooks, input.source, () => Date.now() > deadline);
       deadline = Date.now() + FINISH_MS;
       const finish = context.getProp(hooks, 'finish');

@@ -7,7 +7,7 @@ import { PROTOCOL } from '../../src/main/lan/protocol.ts';
 import { LanService } from '../../src/main/lan/service.ts';
 import { createServices } from '../../src/main/services/index.ts';
 import type { Identity } from '../../src/main/services/peers.ts';
-import type { Role } from '../../src/shared/lan.ts';
+import type { FirewallStatus, Role } from '../../src/shared/lan.ts';
 import type { AppEvent } from '../../src/shared/ipc.ts';
 import { fakeEncryptor, temporaryDatabase } from './helpers.ts';
 
@@ -26,8 +26,13 @@ const noDiscovery: StartDiscovery = () => ({ stop: () => Promise.resolve() });
 // Test files run at the same time. Each needs ports of its own, or users would meet strangers.
 let nextPort = 21_000 + Number(process.env.VITEST_WORKER_ID ?? 0) * 1_000;
 
+interface StartOptions {
+  finds?: boolean;
+  checkFirewall?: () => Promise<FirewallStatus>;
+}
+
 /** One person's app without its window. */
-export async function startUser(name: string, { finds = false } = {}) {
+export async function startUser(name: string, { finds = false, checkFirewall }: StartOptions = {}) {
   const db = temporaryDatabase();
   const services = createServices(db, fakeEncryptor);
   const events: AppEvent[] = [];
@@ -36,6 +41,7 @@ export async function startUser(name: string, { finds = false } = {}) {
     new LanService(services, {
       bindAddress: '127.0.0.1',
       addresses: () => ['127.0.0.1'],
+      ...(checkFirewall && { checkFirewall }),
       startDiscovery: finds ? startBonjour(() => ['127.0.0.1']) : noDiscovery,
     });
   let lan = open();

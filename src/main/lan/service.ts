@@ -1,6 +1,6 @@
 import type { ActivityEntry } from '../../shared/activity.ts';
 import type { Edit, EditResult } from '../../shared/edits.ts';
-import type { Invite, LanPeer, LanState, Role, Viewing } from '../../shared/lan.ts';
+import type { FirewallStatus, Invite, LanPeer, LanState, Role, Viewing } from '../../shared/lan.ts';
 import { parseAddress } from '../../shared/lan.ts';
 import type { Services } from '../services/index.ts';
 import { AppError } from '../services/errors.ts';
@@ -23,12 +23,15 @@ import { foreignId, replaceEditIds } from './serialize.ts';
 const MAX_RETRY_MS = 30_000;
 /** Systems do not tell when the network changes, so the addresses are compared. */
 const CHECK_NETWORK_MS = 3_000;
+/** The user needs some time to answer the question that Windows asks. */
+const CHECK_FIREWALL_MS = [2_000, 15_000, 45_000];
 
 export interface LanOptions {
   bindAddress: string;
   /** IPv4 addresses that others can reach. */
   addresses: () => string[];
   startDiscovery: StartDiscovery;
+  checkFirewall?: () => Promise<FirewallStatus>;
 }
 
 interface Running {
@@ -70,6 +73,8 @@ export class LanService {
   #error: string | null = null;
   #isIdentityLost = false;
   #isNetworkBlocked = false;
+  #firewall: FirewallStatus = 'unknown';
+  #firewallTimers: ReturnType<typeof setTimeout>[] = [];
   #fingerprint: string | null = null;
   #nearby: NearbyDevice[] = [];
   #joining: Joining | undefined;
@@ -125,6 +130,7 @@ export class LanService {
       error: this.#error,
       isIdentityLost: this.#isIdentityLost,
       isNetworkBlocked: this.#isNetworkBlocked,
+      firewall: this.#firewall,
       port: this.#running?.port ?? null,
       addresses: this.#running ? this.#options.addresses() : [],
       device: {
@@ -373,6 +379,8 @@ export class LanService {
     const running = this.#running;
     const addresses = this.#options.addresses().join();
     if (!running || addresses === this.#knownAddresses) return;
+    this.#firewall = 'unknown';
+    this.#watchFirewall();
     this.#networkChanged(running);
   }
 
@@ -440,6 +448,7 @@ export class LanService {
       this.#restartDiscovery(running);
       this.#knownAddresses = this.#options.addresses().join();
       this.#watch = setInterval(() => this.#checkNetwork(), CHECK_NETWORK_MS);
+      this.#watchFirewall();
       for (const { id, isHost } of peers.list()) if (isHost) this.#addLink(id);
     } catch (error) {
       await host?.stop();
@@ -456,9 +465,29 @@ export class LanService {
     this.#running = undefined;
     this.#nearby = [];
     this.#isNetworkBlocked = false;
+    this.#firewallTimers.forEach(clearTimeout);
+    this.#firewall = 'unknown';
     this.#error = null;
     if (!this.#wanted.isOn) this.#status = 'off';
     await Promise.all([running?.host.stop(), running?.discovery?.stop()]);
+  }
+
+  async checkFirewall(): Promise<void> {
+    const running = this.#running;
+    const status = await this.#options.checkFirewall?.();
+    if (!running || this.#running !== running || !status || status === this.#firewall) return;
+    this.#firewall = status;
+    this.#changed();
+  }
+
+  #watchFirewall(): void {
+    this.#firewallTimers.forEach(clearTimeout);
+    if (!this.#options.checkFirewall) return;
+    this.#firewallTimers = CHECK_FIREWALL_MS.map((delay) =>
+      setTimeout(() => {
+        if (this.#firewall !== 'ok') void this.checkFirewall();
+      }, delay),
+    );
   }
 
   async #loadIdentity(): Promise<Identity> {

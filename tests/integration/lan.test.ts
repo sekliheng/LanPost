@@ -148,6 +148,21 @@ describe('joining', () => {
   });
 });
 
+describe('the firewall', () => {
+  it('is shown, and checked again when asked', async () => {
+    let answer: 'blocked' | 'ok' = 'blocked';
+    const a = await startUser('Ann', { checkFirewall: () => Promise.resolve(answer) });
+    await a.lan.checkFirewall();
+    expect(a.state.firewall).toBe('blocked');
+    answer = 'ok';
+    await a.lan.checkFirewall();
+    expect(a.state.firewall).toBe('ok');
+    a.services.settings.update({ lanEnabled: false });
+    await until(() => a.state.status === 'off');
+    expect(a.state.firewall).toBe('unknown');
+  });
+});
+
 describe('certificates', () => {
   it('blocks a known device that shows another certificate', async () => {
     const [a, b] = await Promise.all([startUser('Ann'), startUser('Bob')]);

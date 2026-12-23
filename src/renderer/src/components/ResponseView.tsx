@@ -347,7 +347,7 @@ function BodyView({
               key={value}
               variant="quiet"
               aria-pressed={mode === value}
-              className={`h-6 px-2 text-xs ${mode === value ? 'bg-selected text-ink' : ''}`}
+              className="h-6 px-2 text-xs"
               onClick={() => setMode(value)}
             >
               {label}

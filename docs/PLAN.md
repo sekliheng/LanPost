@@ -204,14 +204,20 @@ Imported scripts are kept and listed in the report as "not run until scripts are
 
 ### Phase 8: Release
 
-- [ ] `.dmg` for Apple Silicon and Intel, with local network entries in Info.plist
-- [ ] NSIS `.exe` for x64, with firewall guidance
-- [ ] Installers built in GitHub Actions, each on its own OS, with a launch test
-- [ ] Optional signing and notarization through environment variables
-- [ ] Performance: startup, a project with 5,000 requests, memory
-- [ ] Accessibility: keyboard, screen reader, contrast
-- [ ] User guide, including the warnings shown for unsigned builds
+- [x] `.dmg` for Apple Silicon and Intel, with local network entries in Info.plist
+- [ ] NSIS `.exe` for x64, with firewall guidance _(built on a Mac, never run on Windows)_
+- [ ] Installers built in GitHub Actions, each on its own OS, with a launch test _(workflow written, needs a GitHub repository to run)_
+- [x] Optional signing and notarization through environment variables _(not tried with real certificates)_
+- [x] Performance: startup, a project with 5,000 requests, memory
+- [x] Accessibility: keyboard, screen reader, contrast
+- [x] User guide, including the warnings shown for unsigned builds
 - [ ] Full "Done means" check, including a real Mac and Windows pair
+  - [x] A new user creates a project and sends a request with an environment variable
+  - [x] A Postman v2.1 collection imports and its requests run _(test files, not a real export)_
+  - [ ] A Mac and a Windows computer pair and both edit _(only tested between copies on one Mac)_
+  - [x] Data survives a restart, and a crash does not corrupt the database
+  - [x] No secret value leaves the computer through LAN sharing
+  - [ ] All tests pass and both installers build in CI _(all tests pass on a Mac)_
 
 ## 5. Phase gate
 
