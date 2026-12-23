@@ -1,7 +1,15 @@
-# TreePost
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="src/shared/assets/logo-dark-background.svg" />
+    <img src="src/shared/assets/logo-light-background.svg" alt="TreePost" width="360" />
+  </picture>
+</h1>
 
 An API client for HTTP, WebSocket, Socket.IO and MQTT, for macOS, Windows and Linux, that keeps everything on your computer. No account, no cloud, no telemetry. People on the same local network can share projects directly, from computer to computer, and see each other's changes live.
 
+TreePost was called LanPost before. The address of this page still is.
+
+- [Download](https://github.com/sekliheng/LanPost/releases/latest) for macOS, Windows or Linux
 - [User guide](docs/USER_GUIDE.md): installing, first request, sharing, problems
 - [Scripting](docs/SCRIPTING.md): what scripts and tests can do
 - [Building and signing installers](docs/RELEASING.md)
