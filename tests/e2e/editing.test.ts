@@ -182,7 +182,7 @@ test('documents are shared on their own, and show nothing unsafe', async ({ laun
   await preview.getByRole('link', { name: 'List' }).click();
   await expect(url(b)).toHaveValue('http://localhost/one');
   expect(hits).toBe(0);
-  await expect(b).toHaveTitle('LanPost');
+  await expect(b).toHaveTitle('TreePost');
 
   // Bob only views the project, but may edit another document that is shared on its own.
   await choose(a, 'Shop', 'New document…');

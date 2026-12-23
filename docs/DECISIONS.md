@@ -188,3 +188,8 @@ The plan is in `docs/PLAN-REALTIME.md`.
 135. **`test:e2e` loads Electron once before the tests.** Electron downloads its program when it is first used. Two tests that start together would both do that, and one would find it half unpacked.
 136. **Quitting always ends in `app.exit`**, even if saying goodbye or cleaning up fails. Otherwise the app would go on running without a window. In the screen tests, an app that does not quit within 15 seconds fails its test. On macOS, what it was doing is then kept with the results.
 137. **Tests use windows that are never shown**, so they do not disturb whoever uses the computer. Chromium still draws them, so pictures and speed measurements work.
+
+## Name and look
+
+138. **The app is called TreePost, and was LanPost until 0.3.0.** Only what people see changed. The app ID, data folder, keychain entry, network service, backup format, generated MQTT client IDs and the repository keep the old name, so data, permissions, broker sessions and sharing with 0.2.0 and 0.3.0 go on working.
+139. **The logo files are in `src/shared/assets`,** because both the window and the exported docs use them. The window shows them only through `Logo.tsx`. App icons are in `build`. The icon rail has no logo, since it would move the buttons.

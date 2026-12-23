@@ -99,7 +99,7 @@ const servers: Record<LiveType, () => Promise<string>> = {
 const libraryOf = ({ services }: User) => services.library.getAll();
 const requestOf = (user: User, id: string) => libraryOf(user).requests.find((r) => r.id === id);
 
-/** Everything that goes from one LanPost to another. Those lines are always encrypted. */
+/** Everything that goes from one TreePost to another. Those lines are always encrypted. */
 function recordWire(): () => string {
   const sent: string[] = [];
   const { send } = WebSocket.prototype;

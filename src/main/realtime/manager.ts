@@ -3,7 +3,7 @@ import { once } from 'node:events';
 import { createWriteStream } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import { finished } from 'node:stream/promises';
-import { APP_NAME } from '../../shared/app.ts';
+import { INTERNAL_NAME } from '../../shared/app.ts';
 import { emptyAuth } from '../../shared/auth.ts';
 import type { Failure } from '../../shared/http.ts';
 import type { IpcInput } from '../../shared/ipc.ts';
@@ -470,7 +470,7 @@ class Session {
       .update(`${localActor.deviceId}:${requestId ?? tabId}`)
       .digest('hex');
     // Some brokers only take 23 characters.
-    return `${APP_NAME.toLowerCase()}-`.slice(0, 11) + hash.slice(0, 12);
+    return `${INTERNAL_NAME}-` + hash.slice(0, 12);
   }
 
   /** The user name and password for a broker. They are never taken from the project. */

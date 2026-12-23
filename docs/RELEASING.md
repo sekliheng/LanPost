@@ -2,16 +2,16 @@
 
 `npm run dist` builds the installers for the system it runs on, in `dist/`:
 
-| System  | Files                                                                                         |
-| ------- | --------------------------------------------------------------------------------------------- |
-| macOS   | `LanPost-<version>-mac-arm64.dmg` (Apple Silicon) and `LanPost-<version>-mac-x64.dmg` (Intel) |
-| Windows | `LanPost-<version>-win-x64.exe`                                                               |
+| System  | Files                                                                                           |
+| ------- | ----------------------------------------------------------------------------------------------- |
+| macOS   | `TreePost-<version>-mac-arm64.dmg` (Apple Silicon) and `TreePost-<version>-mac-x64.dmg` (Intel) |
+| Windows | `TreePost-<version>-win-x64.exe`                                                                |
 
-On Linux it makes `LanPost-<version>-linux-x86_64.AppImage`. This file can also be built on a Mac, but not started there: `npx electron-builder --config electron-builder.config.mjs --linux --publish never` after `npm run build`.
+On Linux it makes `TreePost-<version>-linux-x86_64.AppImage`. This file can also be built on a Mac, but not started there: `npx electron-builder --config electron-builder.config.mjs --linux --publish never` after `npm run build`.
 
 Then `npm run test:installer` installs from there into a temporary folder, starts the app, lets it connect to local WebSocket, Socket.IO and MQTT servers, and removes it. On a Mac, `npm run test:installer -- x64` tests the Intel version. Under Rosetta the first start can take over a minute.
 
-Quit a running LanPost before testing the Windows installer: it installs over an existing copy for the same user, and the test removes it afterwards.
+Quit a running TreePost before testing the Windows installer: it installs over an existing copy for the same user, and the test removes it afterwards.
 
 ## On GitHub
 
@@ -43,7 +43,7 @@ On GitHub, add these as repository secrets: `MAC_CSC_LINK`, `MAC_CSC_KEY_PASSWOR
 Signing has not been tried yet, because it needs paid certificates. Check the first signed build with:
 
 ```bash
-spctl --assess --type execute --verbose /Applications/LanPost.app
+spctl --assess --type execute --verbose /Applications/TreePost.app
 ```
 
 Going from unsigned to signed builds changes the identity of the app. macOS then asks again for access to the keychain and the local network.

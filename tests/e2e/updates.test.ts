@@ -33,7 +33,7 @@ test('looks for updates when asked, and opens the download page', async ({ launc
 
   version = '0.0.1';
   await button('Check for updates').click();
-  await expect(page.getByText('LanPost is up to date.')).toBeVisible();
+  await expect(page.getByText('TreePost is up to date.')).toBeVisible();
   await expect(button('Open the download page')).toHaveCount(0);
   expect(checks).toBe(2);
 });

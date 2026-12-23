@@ -3,7 +3,7 @@
   "version": "0.3.0",
   "private": true,
   "description": "Local-first API client with LAN sharing",
-  "author": "LanPost",
+  "author": "TreePost",
   "type": "module",
   "main": "./out/main/index.js",
   "engines": {

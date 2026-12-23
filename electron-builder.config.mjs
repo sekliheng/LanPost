@@ -30,7 +30,7 @@ export default {
     onlyLoadAppFromAsar: true,
     grantFileProtocolExtraPrivileges: false,
   },
-  // For example LanPost-1.0.0-mac-arm64.dmg.
+  // For example TreePost-1.0.0-mac-arm64.dmg.
   artifactName: '${productName}-${version}-${os}-${arch}.${ext}',
   mac: {
     icon: 'build/icon.icns',

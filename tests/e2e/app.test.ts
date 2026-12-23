@@ -101,7 +101,7 @@ test('can reload its own page', async ({ launch }) => {
   });
   await reloaded;
   await expect(sidebar(page)).toBeVisible();
-  await expect(page).toHaveTitle('LanPost');
+  await expect(page).toHaveTitle('TreePost');
 });
 
 test('works by keyboard', async ({ launch }) => {

@@ -1,8 +1,8 @@
 /** The name people see. Safe to change at any time. */
-export const APP_NAME = 'LanPost';
+export const APP_NAME = 'TreePost';
 
 /**
- * Internal identity: data folder, keychain entry and bundle ID.
+ * Internal identity: data folder, keychain entry and bundle ID. From when the app was called LanPost.
  * These must not change with APP_NAME, or people lose access to their data and secrets.
  */
 export const INTERNAL_NAME = 'lanpost';

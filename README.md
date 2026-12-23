@@ -1,4 +1,4 @@
-# LanPost
+# TreePost
 
 An API client for HTTP, WebSocket, Socket.IO and MQTT, for macOS, Windows and Linux, that keeps everything on your computer. No account, no cloud, no telemetry. People on the same local network can share projects directly, from computer to computer, and see each other's changes live.
 

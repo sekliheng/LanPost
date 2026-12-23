@@ -8,7 +8,7 @@ import { temporaryFolder } from './helpers.ts';
 import { startHttp } from './httpServers.ts';
 
 const network: Network = {
-  userAgent: 'LanPost/0.2.0',
+  userAgent: 'TreePost/0.2.0',
   proxyFor: () => Promise.resolve(undefined),
   trustedCertificates: () => Promise.resolve([]),
   clientCertificateFor: () => Promise.resolve(undefined),
@@ -46,7 +46,7 @@ it('sends nothing but the name and version of the app', async () => {
     response.end('{"tag_name":"v0.2.0"}');
   });
   await check(url);
-  expect(seen).toMatchObject({ 'user-agent': 'LanPost/0.2.0' });
+  expect(seen).toMatchObject({ 'user-agent': 'TreePost/0.2.0' });
   const known = ['accept', 'accept-encoding', 'connection', 'host', 'user-agent'];
   expect(Object.keys(seen).filter((name) => !known.includes(name))).toEqual([]);
 });
