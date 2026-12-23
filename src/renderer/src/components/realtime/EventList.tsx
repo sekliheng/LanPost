@@ -1,5 +1,5 @@
 import { Plus, X } from 'lucide-react';
-import type { ConnectionOf, Listener } from '../../../../shared/realtime/request.ts';
+import type { ConnectionOf, Listener, ListenerOf } from '../../../../shared/realtime/request.ts';
 import { chooseEvents } from '../../lib/actions.ts';
 import { Autocomplete } from '../Autocomplete.tsx';
 import { Toggle } from '../RequestEditor.tsx';
@@ -16,11 +16,10 @@ export function EventList({
   listeners: readonly Listener[];
 }) {
   const { allEvents } = connection;
+  const events = listeners.filter((listener) => listener.type === 'socketio');
   const change = (next: readonly Listener[]) => chooseEvents(tabId, { listeners: [...next] });
-  const update = (id: string, changes: Partial<Listener>) =>
-    change(
-      listeners.map((listener) => (listener.id === id ? { ...listener, ...changes } : listener)),
-    );
+  const update = (id: string, changes: Partial<ListenerOf<'socketio'>>) =>
+    change(events.map((e) => (e.id === id ? { ...e, ...changes } : e)));
   return (
     <div className="flex max-w-lg flex-col gap-4">
       <Toggle
@@ -32,7 +31,7 @@ export function EventList({
       <section aria-label="Named events">
         {listeners.length > 0 && (
           <ul className="mb-2 flex flex-col gap-1">
-            {listeners.map(({ id, event, enabled }, i) => (
+            {events.map(({ id, event, enabled }, i) => (
               <li key={id} className="flex items-center gap-2">
                 <input
                   type="checkbox"

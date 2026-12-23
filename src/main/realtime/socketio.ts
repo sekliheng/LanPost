@@ -152,7 +152,7 @@ export async function openSocketIO(input: LinkInput): Promise<Link> {
   socket.on('connect_error', refuse);
   socket.on('error', refuse);
 
-  let listensTo = input.listensTo;
+  let listensTo = connection.allEvents ? null : namesOf(input.listeners);
   const receive = (event: string, all: unknown[]) => {
     if (listensTo && !listensTo.has(event)) return;
     const asksReply = typeof all.at(-1) === 'function';
@@ -267,11 +267,14 @@ export async function openSocketIO(input: LinkInput): Promise<Link> {
       }
       return Promise.resolve();
     },
-    listen: (names) => (listensTo = names),
+    listen: (listeners, allEvents) => (listensTo = allEvents ? null : namesOf(listeners)),
     close: () => void socket.disconnect(),
     destroy: stop,
   };
 }
+
+const namesOf = (listeners: LinkInput['listeners']): ReadonlySet<string> =>
+  new Set(listeners.flatMap((l) => (l.type === 'socketio' && l.enabled ? [l.event.trim()] : [])));
 
 /** The clients take each header once, so more of them are joined, as HTTP allows. */
 function asRecord(headers: HeaderList): Record<string, string> {

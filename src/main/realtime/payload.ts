@@ -1,6 +1,7 @@
 import { readFile, stat } from 'node:fs/promises';
 import { MAX_MESSAGE_MB, type Outgoing, type Payload } from '../../shared/realtime/request.ts';
-import type { ConnectionOf } from '../../shared/realtime/request.ts';
+import type { Connection } from '../../shared/realtime/request.ts';
+import { topicProblem } from '../../shared/realtime/topics.ts';
 import type { Resolver } from '../../shared/resolveRequest.ts';
 import { InputError } from '../http/errors.ts';
 import { AppError } from '../services/errors.ts';
@@ -74,16 +75,44 @@ type FindFile = (fileId: string) => string | undefined;
 /** Fills in a message, and checks that it can be sent. */
 export async function readyMessage(
   message: Outgoing,
-  version: ConnectionOf<'socketio'>['version'] | undefined,
+  connection: Connection,
   resolver: Resolver,
   findFile: FindFile,
 ): Promise<ReadyMessage> {
   if (message.type === 'websocket') {
     return { type: 'websocket', ...(await encodePayload(message.payload, resolver, findFile)) };
   }
+  if (message.type === 'mqtt') {
+    const { qos, retain, properties } = message;
+    const topic = resolver.text(message.topic).trim();
+    const text = (value: string) => resolver.text(value);
+    const responseTopic = text(properties.responseTopic).trim();
+    const problem = topicProblem(topic);
+    if (problem) throw wrong(problem);
+    if (responseTopic !== '' && topicProblem(responseTopic)) {
+      throw wrong(`The response topic is not right. ${topicProblem(responseTopic)}`);
+    }
+    // An empty message is normal here. With "retain", it removes the one that the broker keeps.
+    const isEmpty = message.payload.format === 'json' && message.payload.text.trim() === '';
+    const content = isEmpty
+      ? { data: Buffer.alloc(0), isBinary: false }
+      : await encodePayload(message.payload, resolver, findFile);
+    return {
+      ...{ type: 'mqtt', topic, ...content, qos, retain },
+      properties: {
+        ...{ responseTopic, expirySeconds: properties.expirySeconds },
+        contentType: text(properties.contentType),
+        correlationData: text(properties.correlationData),
+        user: properties.user
+          .map(({ key, value }) => ({ key: text(key), value: text(value) }))
+          .filter(({ key }) => key !== ''),
+      },
+    };
+  }
+  const version = connection.type === 'socketio' ? connection.version : 'v4';
   const event = resolver.text(message.event).trim();
   if (event === '') throw wrong('Enter the name of an event.');
-  if (isReservedEvent(event, version ?? 'v4')) {
+  if (isReservedEvent(event, version)) {
     throw wrong(`Socket.IO uses the event “${event}” itself. Choose another name.`);
   }
   const args: unknown[] = [];

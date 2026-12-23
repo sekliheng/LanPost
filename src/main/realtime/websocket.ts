@@ -27,51 +27,19 @@ export const asHttp = (url: URL): URL => new URL(url.href.replace(/^ws/, 'http')
 const ownHeaders = /^(connection|upgrade|sec-websocket-.*)$/i;
 
 export async function openWebSocket(input: LinkInput): Promise<Link> {
-  const { request, network, cookies, signal, events } = input;
-  const { connection, settings } = request;
+  const { request, events } = input;
+  const { connection } = request;
   if (connection.type !== 'websocket') throw new Error('This is not a WebSocket request.');
-  const url = resolveUrl(request.url, request.pathVariables, 'ws');
-  // A handshake has no place for it.
-  url.hash = '';
-  const protocols = readSubprotocols(connection.subprotocols);
-  const headers = baseHeaders(request, input.credentials, network.userAgent, url);
-  const own = headers.find(([name]) => ownHeaders.test(name))?.[0];
-  if (own !== undefined) {
-    const isProtocol = /protocol$/i.test(own);
-    throw new InputError('input', `The app sets the header “${own}” itself.`, '', [
-      isProtocol
-        ? 'Remove it, and enter the subprotocols in the Settings tab.'
-        : 'Remove it from the Headers tab.',
-    ]);
-  }
-
-  const target = asHttp(url);
-  const socket = await openConnection({
-    ...{ target, tunnel: true, verifyTls: settings.verifyTls, signal },
-    proxy: await network.proxyFor(target),
-    ca: await network.trustedCertificates(),
-    client: target.protocol === 'https:' ? await network.clientCertificateFor(target) : undefined,
-    times: { start: performance.now() },
-  });
-
-  const ws = new WebSocket(url, protocols, {
-    headers: asRecord(await withCookies(headers, target, cookies)),
-    createConnection: () => socket,
-    maxPayload: connection.maxMessageMb * 1_000_000,
-  });
-  // Messages can follow the handshake at once, so nothing may come before listening.
-  const listen = () => follow(ws, connection.pingSeconds, connection.maxMessageMb, events);
-  const answer = await handshake(ws, signal, listen).catch((error: unknown) => {
-    // Without a listener, the end of the attempt would count as a crash.
-    ws.on('error', () => undefined);
-    ws.terminate();
-    socket.destroy();
-    throw error;
-  });
-  const answered = headersOf(answer);
-  await cookies.store(target.href, answer.headers['set-cookie'] ?? []);
+  const { pingSeconds, maxMessageMb } = connection;
+  const { ws, answer } = await openSocket(
+    input,
+    resolveUrl(request.url, request.pathVariables, 'ws'),
+    readSubprotocols(connection.subprotocols),
+    // Messages can follow the handshake at once, so nothing may come before listening.
+    { maxMessageMb, onOpen: (socket) => follow(socket, pingSeconds, maxMessageMb, events) },
+  );
   return {
-    details: `${answer.statusCode} ${answer.statusMessage}\n${writeHeaders(answered)}`,
+    details: `${answer.statusCode} ${answer.statusMessage}\n${writeHeaders(headersOf(answer))}`,
     info: ws.protocol === '' ? [] : [['Subprotocol', ws.protocol]],
     send: (message) =>
       new Promise((resolve, reject) => {
@@ -86,6 +54,51 @@ export async function openWebSocket(input: LinkInput): Promise<Link> {
     },
     destroy: () => ws.terminate(),
   };
+}
+
+/** Opens a WebSocket with the headers, cookies, certificates and proxy of the request. */
+export async function openSocket(
+  { request, credentials, network, cookies, signal }: LinkInput,
+  url: URL,
+  protocols: string[],
+  { maxMessageMb = 0, onOpen }: { maxMessageMb?: number; onOpen?: (ws: WebSocket) => void } = {},
+): Promise<{ ws: WebSocket; answer: IncomingMessage }> {
+  // A handshake has no place for it.
+  url.hash = '';
+  const headers = baseHeaders(request, credentials, network.userAgent, url);
+  const own = headers.find(([name]) => ownHeaders.test(name))?.[0];
+  if (own !== undefined) {
+    const hasSetting = /protocol$/i.test(own) && request.connection.type === 'websocket';
+    throw new InputError('input', `The app sets the header “${own}” itself.`, '', [
+      hasSetting
+        ? 'Remove it, and enter the subprotocols in the Settings tab.'
+        : 'Remove it from the Headers tab.',
+    ]);
+  }
+
+  const target = asHttp(url);
+  const socket = await openConnection({
+    ...{ target, tunnel: true, verifyTls: request.settings.verifyTls, signal },
+    proxy: await network.proxyFor(target),
+    ca: await network.trustedCertificates(),
+    client: target.protocol === 'https:' ? await network.clientCertificateFor(target) : undefined,
+    times: { start: performance.now() },
+  });
+
+  const ws = new WebSocket(url, protocols, {
+    headers: asRecord(await withCookies(headers, target, cookies)),
+    createConnection: () => socket,
+    maxPayload: maxMessageMb * 1_000_000,
+  });
+  const answer = await handshake(ws, signal, () => onOpen?.(ws)).catch((error: unknown) => {
+    // Without a listener, the end of the attempt would count as a crash.
+    ws.on('error', () => undefined);
+    ws.terminate();
+    socket.destroy();
+    throw error;
+  });
+  await cookies.store(target.href, answer.headers['set-cookie'] ?? []);
+  return { ws, answer };
 }
 
 function readSubprotocols(text: string): string[] {
@@ -156,7 +169,7 @@ const wrongAnswer = (error: Error, answer: IncomingMessage) =>
     'The server’s answer to the WebSocket handshake was not right.',
     [
       /subprotocol/i.test(error.message)
-        ? 'Check the subprotocols in the Settings tab. The server picks one that the client offers.'
+        ? 'Check which subprotocols the server knows. It has to pick one that the client offers.'
         : 'Check that the URL points to a WebSocket endpoint, and that no proxy changes the answer.',
     ],
     {

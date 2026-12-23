@@ -37,6 +37,7 @@ export function AuthEditor({
   onChange,
   place,
   canInherit = true,
+  choices = types,
   verifyTls = true,
   isReadOnly = false,
 }: {
@@ -47,6 +48,7 @@ export function AuthEditor({
   /** Where the item is, to look up the auth of its parents. */
   place: { projectId: string | null; folderId: string | null };
   canInherit?: boolean;
+  choices?: readonly AuthType[];
   verifyTls?: boolean;
   /** Someone else’s settings. Passwords can still be filled in for this computer. */
   isReadOnly?: boolean;
@@ -88,7 +90,7 @@ export function AuthEditor({
             }}
             className={`${inputStyle} w-52`}
           >
-            {types
+            {choices
               .filter((type) => canInherit || type !== 'inherit')
               .map((type) => (
                 <option key={type} value={type}>

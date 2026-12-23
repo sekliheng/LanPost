@@ -110,6 +110,7 @@ export const typeOf = ({ connection }: Pick<RequestData, 'connection'>): Request
 const badges: Record<Exclude<RequestType, 'http'>, string> = {
   websocket: 'WS',
   socketio: 'IO',
+  mqtt: 'MQ',
 };
 
 /** The short mark in lists: the method, or the type if it has none. */
@@ -124,7 +125,8 @@ export const emptyRequestData = (type: RequestType = 'http'): RequestData => ({
   pathVariables: [],
   headers: [],
   body: { type: 'none' },
-  auth: emptyAuth.inherit,
+  // The password of a project is for HTTP, and should not go to a broker by accident.
+  auth: type === 'mqtt' ? emptyAuth.none : emptyAuth.inherit,
   settings: defaultRequestSettings,
   connection: emptyConnections[type],
   listeners: [],

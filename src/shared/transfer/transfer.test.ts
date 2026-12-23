@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { emptyAuth } from '../auth.ts';
-import { emptyConnections } from '../realtime/request.ts';
+import { emptyConnections, emptyOutgoing } from '../realtime/request.ts';
 import { emptyRequestData, newFormRow, newRow, type RequestData } from '../requests.ts';
 import { writeBackup } from './backup.ts';
 import { readCurl, splitCommand } from './curl.ts';
@@ -378,6 +378,64 @@ describe('a Socket.IO request', () => {
       expect(html).toContain(part);
     }
     expect(html).not.toContain('hunter22');
+  });
+});
+
+describe('an MQTT request', () => {
+  const live = () => {
+    const { tree } = sample();
+    const message = (name: string, text: string) => ({
+      ...{ ...emptyOutgoing.mqtt, id: crypto.randomUUID(), name, topic: `home/${name}` },
+      ...{ payload: { format: 'json' as const, text }, qos: 1 as const, retain: true },
+      properties: {
+        ...{ contentType: 'application/json', responseTopic: 'back', correlationData: 'c1' },
+        ...{ expirySeconds: 30, user: [{ key: 'password', value: 'hunter33' }] },
+      },
+    });
+    const payload = { format: 'text' as const, text: 'password=hunter44' };
+    const connection = {
+      ...emptyConnections.mqtt,
+      ...{ version: '3.1.1' as const, clientId: 'fixed-id', sessionExpirySeconds: 9 },
+      will: { enabled: true, topic: 'gone', payload, qos: 2 as const, retain: true },
+    };
+    const listener = {
+      ...{ type: 'mqtt' as const, id: crypto.randomUUID(), topic: 'home/+/x', qos: 2 as const },
+      ...{ enabled: true, color: 'red' as const, description: 'All <rooms>' },
+    };
+    const content = {
+      ...{ ...emptyRequestData('mqtt'), url: 'mqtt://h', connection, listeners: [listener] },
+      messages: [message('on', '{"hi": 1}'), message('login', '{"password":"hunter22"}')],
+    };
+    const request = { type: 'request' as const, id: crypto.randomUUID(), name: 'Lamp', content };
+    const items = [...tree.items, { ...request, scripts: noScripts, examples: [] }];
+    return stripped({ ...tree, items });
+  };
+
+  it('comes back from a backup', () => {
+    const tree = live();
+    const { all } = project(writeBackup(tree, null, new Date()));
+    expect(withoutIds(all.at(-1)?.content)).toEqual(
+      withoutIds([...requestsIn(tree.items)].at(-1)?.request.content),
+    );
+  });
+
+  it('is named as left out of a Postman collection', () => {
+    const report = new Report();
+    expect(writePostman(live(), sample().secrets, report)).not.toContain('home/');
+    expect(report.entries()).toContainEqual(
+      expect.objectContaining({ kind: 'skipped', places: ['Lamp'] }),
+    );
+  });
+
+  it('is in the HTML docs with its topics and messages, but no secret', () => {
+    const html = writeHtmlDocs(live());
+    for (const part of [
+      ...['<b>MQ</b>', 'Version 3.1.1', 'fixed-id', 'home/+/x', 'All &#60;rooms&#62;'],
+      ...['Message: on', 'home/on', 'QoS 1, retained', 'Last will', '30 seconds'],
+    ]) {
+      expect(html).toContain(part);
+    }
+    expect(html).not.toMatch(/hunter/);
   });
 });
 

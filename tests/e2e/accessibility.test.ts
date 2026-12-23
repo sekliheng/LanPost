@@ -1,6 +1,7 @@
 import type { AddressInfo } from 'node:net';
 import { AxeBuilder } from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
+import { createMqttBroker } from '../servers/mqtt.ts';
 import { createSocketIOServer } from '../servers/socketio.ts';
 import { createWebSocketServer } from '../servers/websocket.ts';
 import { chooseFromMenu, enterName, expect, modifier, test } from './launch.ts';
@@ -114,6 +115,46 @@ for (const theme of ['light', 'dark'] as const) {
     await button('Disconnect').click();
     await expect(button('Connect')).toBeVisible();
     io.io.close();
+
+    const mqtt = await createMqttBroker();
+    await new Promise<void>((resolve) => mqtt.server.listen(0, '127.0.0.1', resolve));
+    await row(page, 'Shop').click({ button: 'right' });
+    await chooseFromMenu(page, 'New MQTT request');
+    await expect(page.getByPlaceholder(/mqtt:/)).toBeVisible();
+    await url(page).fill(`mqtt://127.0.0.1:${(mqtt.server.address() as AddressInfo).port}`);
+    await button('Connect').click();
+    const part = (name: RegExp) => page.locator('#request').getByRole('tab', { name }).click();
+    await part(/^Subscriptions/);
+    for (const [i, topic] of ['a/#', 'closed/x'].entries()) {
+      await button('Add a subscription').click();
+      await page.getByRole('combobox', { name: `Topic of subscription ${i + 1}` }).fill(topic);
+      await page.keyboard.press('Enter');
+    }
+    await expect(page.getByText(/Subscribed with QoS 0/)).toBeVisible();
+    await look('MQTT subscriptions');
+    await part(/^Message/);
+    await page.getByRole('combobox', { name: 'Topic', exact: true }).fill('a/b');
+    await look('MQTT message');
+    await button('Properties').click();
+    await page.getByRole('combobox', { name: 'Content type' }).fill('text/plain');
+    await button('Add a user property').click();
+    await look('MQTT properties');
+    await button('Send').click();
+    const got = messages.getByRole('listitem').filter({ hasText: 'Received' });
+    await got.getByRole('button').first().click();
+    await expect(messages.getByLabel('Properties')).toContainText('text/plain');
+    await look('MQTT log');
+    await part(/^Last will/);
+    await page.getByRole('checkbox', { name: /last will/ }).check();
+    await look('MQTT last will');
+    await part(/^Settings/);
+    await page.getByRole('combobox', { name: 'Client ID' }).fill('mine');
+    await look('MQTT settings');
+    await part(/^Auth/);
+    await look('MQTT auth');
+    await button('Disconnect').click();
+    await expect(button('Connect')).toBeVisible();
+    await mqtt.close();
 
     await row(page, 'Shop').click({ button: 'right' });
     await look('menu');

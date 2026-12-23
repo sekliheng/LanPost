@@ -32,8 +32,12 @@ interface PayloadProps {
   onChange: (payload: Payload) => void;
 }
 
+interface FormatProps extends PayloadProps {
+  canBeFile?: boolean;
+}
+
 /** Chooses the format, and tidies JSON. */
-export function PayloadFormat({ label, payload, onChange }: PayloadProps) {
+export function PayloadFormat({ label, payload, onChange, canBeFile = true }: FormatProps) {
   return (
     <>
       <select
@@ -42,11 +46,13 @@ export function PayloadFormat({ label, payload, onChange }: PayloadProps) {
         onChange={(event) => onChange(withFormat(payload, event.target.value))}
         className={`${inputStyle} h-6 px-1 text-xs`}
       >
-        {formats.map(([format, name]) => (
-          <option key={format} value={format}>
-            {name}
-          </option>
-        ))}
+        {formats
+          .filter(([format]) => canBeFile || format !== 'file')
+          .map(([format, name]) => (
+            <option key={format} value={format}>
+              {name}
+            </option>
+          ))}
       </select>
       {payload.format === 'json' && (
         <Button

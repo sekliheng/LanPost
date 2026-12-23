@@ -28,6 +28,8 @@ export interface ConnectTimes {
 export interface ConnectOptions {
   target: URL;
   proxy: Proxy | undefined;
+  /** What to offer inside TLS. HTTP by default. */
+  protocols?: string[];
   /** Asks the proxy for a direct line. Always done for TLS. */
   tunnel?: boolean;
   verifyTls: boolean;
@@ -141,7 +143,7 @@ function startTls(socket: net.Socket, options: ConnectOptions): tls.TLSSocket {
     ...(net.isIP(host) ? {} : { servername: host }),
     host,
     rejectUnauthorized: verifyTls,
-    ALPNProtocols: ['http/1.1'],
+    ALPNProtocols: options.protocols ?? ['http/1.1'],
   });
 }
 

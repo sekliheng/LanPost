@@ -105,7 +105,14 @@ export function findInRequest(request: RequestData): SecretPlace[] {
   }
   for (const message of request.messages) {
     const isFound = payloadsOf(message).some((p) => p.format !== 'file' && hasSecretText(p.text));
-    if (isFound) places.push(`Message “${message.name}”`);
+    const properties = message.type === 'mqtt' ? message.properties.user : [];
+    if (isFound || properties.some(({ key, value }) => looksSecret(key, value))) {
+      places.push(`Message “${message.name}”`);
+    }
+  }
+  const { connection } = request;
+  if (connection.type === 'mqtt' && hasSecretText(connection.will.payload.text)) {
+    places.push('Last will');
   }
   return places;
 }

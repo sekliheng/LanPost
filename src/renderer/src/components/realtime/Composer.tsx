@@ -3,7 +3,7 @@ import type { Phase } from '../../../../shared/realtime/connection.ts';
 import {
   describeMessage,
   emptyOutgoing,
-  type Outgoing,
+  type Connection,
   type Payload,
   type SavedMessage,
 } from '../../../../shared/realtime/request.ts';
@@ -20,6 +20,7 @@ import { compose, useComposers } from '../../stores/connections.ts';
 import { Button, Menu, Tooltip } from '../ui.tsx';
 import { usePhase } from './ConnectionBar.tsx';
 import { EventComposer } from './EventComposer.tsx';
+import { TopicComposer } from './TopicComposer.tsx';
 import { PayloadEditor, PayloadFormat } from './PayloadEditor.tsx';
 
 const whyNot: Record<Exclude<Phase, 'connected'>, string> = {
@@ -32,14 +33,14 @@ const whyNot: Record<Exclude<Phase, 'connected'>, string> = {
 
 export function Composer({
   tabId,
-  type,
+  connection,
   messages,
 }: {
   tabId: string;
-  type: Outgoing['type'];
+  connection: Exclude<Connection, { type: 'http' }>;
   messages: readonly SavedMessage[];
 }) {
-  const message = useComposers((s) => s[tabId]) ?? emptyOutgoing[type];
+  const message = useComposers((s) => s[tabId]) ?? emptyOutgoing[connection.type];
   const phase = usePhase(tabId);
   const isConnected = phase === 'connected';
   const reasonId = `${tabId}-why-not`;
@@ -73,9 +74,16 @@ export function Composer({
       {messages.length > 0 && (
         <SavedMessages tabId={tabId} messages={messages} isConnected={isConnected} />
       )}
-      {message.type === 'socketio' ? (
+      {message.type === 'socketio' && (
         <EventComposer tabId={tabId} message={message} actions={actions} />
-      ) : (
+      )}
+      {message.type === 'mqtt' && (
+        <TopicComposer
+          {...{ tabId, message, actions }}
+          hasProperties={connection.type === 'mqtt' && connection.version === '5.0'}
+        />
+      )}
+      {message.type === 'websocket' && (
         <TextComposer tabId={tabId} payload={message.payload} actions={actions} />
       )}
     </div>

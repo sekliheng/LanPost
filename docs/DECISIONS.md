@@ -152,3 +152,17 @@ The plan is in `docs/PLAN-REALTIME.md`.
 114. **The app never answers a request for an acknowledgement**, and marks such events with "asks for a reply".
 115. **A refusal by the server is final**, also with **Reconnect** on. So is a server that disconnects the client, as in Socket.IO itself.
 116. **A single empty JSON argument means no data.** With several, an empty one is an error.
+
+## WebSocket, Socket.IO and MQTT, phase 3
+
+117. **MQTT.js gets a line that is already open**, from the same code as for HTTP. Reconnecting, timeouts and subscribing again are done by the app, as for the other types.
+118. **`mqtt://` and `mqtts://` never use the proxy**, and the settings say so. Proxies are made for web traffic. `ws://` and `wss://` use it.
+119. **The automatic client ID comes from the device and the request.** It stays the same, so sessions can go on, is 20 characters long, and is neither stored nor shared.
+120. **MQTT never uses the auth of its project**, so that an HTTP password does not go to a broker. Only a user name and password can be chosen.
+121. **Each subscription is sent on its own**, so that one refusal says which topic it is about. Another QoS means unsubscribing first. A topic applies when the field is left or Enter is pressed, not with each letter.
+122. **A subscription to everything stays off until the user agrees**, once for each until the app is closed. A `#` that comes from a variable is not noticed.
+123. **An empty MQTT message is allowed**, also as JSON, because it is how a retained message is removed.
+124. **A message shows "confirmed" in its own line.** Changed lines are sent to the window again under the same number.
+125. **When another client takes over the ID, the app does not reconnect**, or the two would push each other out forever. Version 3.1.1 does not tell the reason, so there the attempts end at the chosen limit.
+126. **The last will is left out of the history**, like messages.
+127. **Tests use Aedes, also for 5.0.** CI on macOS runs the shared part against Mosquitto too. Without Mosquitto installed those tests are skipped with a message.

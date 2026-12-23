@@ -29,6 +29,11 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm run lint
+      # A second broker for the MQTT tests, which use one of their own as well.
+      - if: runner.os == 'macOS'
+        run: |
+          brew install mosquitto
+          echo "$(brew --prefix mosquitto)/sbin" >> "$GITHUB_PATH"
       - run: npm test
       - run: npm run test:e2e
       - run: npm run package

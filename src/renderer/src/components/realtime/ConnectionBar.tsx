@@ -43,6 +43,7 @@ export function TabPhase({ tabId }: { tabId: string }) {
 const placeholders = {
   websocket: 'Enter a URL, such as ws://localhost:3000/chat',
   socketio: 'Enter a URL, such as http://localhost:3000',
+  mqtt: 'Enter a broker, such as mqtt://localhost:1883',
 };
 
 export function ConnectionBar({

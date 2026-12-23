@@ -133,11 +133,14 @@ export class UrlError extends Error {
   override name = 'UrlError';
 }
 
+/** Other schemes have ports that every library knows. */
+const defaultMqttPorts: Readonly<Record<string, string>> = { 'mqtt:': '1883', 'mqtts:': '8883' };
+
 /** Turns what was typed into the address to contact. */
 export function resolveUrl(
   typed: string,
   pathVariables: readonly PathVariable[],
-  kind: 'http' | 'ws' | 'socketio' = 'http',
+  kind: 'http' | 'ws' | 'socketio' | 'mqtt' = 'http',
 ): URL {
   const trimmed = typed.trim();
   if (trimmed === '') {
@@ -168,6 +171,13 @@ export function resolveUrl(
       );
     }
   } else if (scheme === undefined) address = `${kind}://${address}`;
+  else if (kind === 'mqtt') {
+    if (!/^(mqtt|ws)s?$/.test(scheme)) {
+      throw new UrlError(
+        `The URL starts with “${scheme}://”. Only mqtt://, mqtts://, ws:// and wss:// work here.`,
+      );
+    }
+  }
   // A variable with the server's address is often shared with HTTP requests.
   else if (kind === 'ws' && /^https?$/.test(scheme)) address = address.replace(/^http/i, 'ws');
   else if (scheme !== kind && scheme !== `${kind}s`) {
@@ -183,5 +193,6 @@ export function resolveUrl(
     throw new UrlError('This URL is not valid. Check the host name and port.');
   }
   if (url.hostname === '') throw new UrlError('The URL has no host name.');
+  if (url.port === '') url.port = defaultMqttPorts[url.protocol] ?? '';
   return url;
 }

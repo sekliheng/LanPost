@@ -144,7 +144,7 @@ describe('joining', () => {
     const a = await startUser('Ann');
     const raw = await rawPeer(a.port);
     raw.send({ type: 'hello', protocol: 99, somethingNew: true });
-    expect(await raw.next('refused')).toMatchObject({ reason: 'version', protocol: 5 });
+    expect(await raw.next('refused')).toMatchObject({ reason: 'version', protocol: 6 });
   });
 });
 

@@ -37,7 +37,7 @@ export const openConnections = (): string[] =>
 const without = <T>(all: Readonly<Record<string, T>>, tabId: string) =>
   Object.fromEntries(Object.entries(all).filter(([id]) => id !== tabId));
 
-/** Entries after the ones we have, without what main has removed. */
+/** Adds new entries and replaces changed ones, without what main has removed. */
 function append(
   known: readonly LogEntry[],
   added: readonly LogEntry[],
@@ -47,7 +47,12 @@ function append(
   const isTrimmed = (known[0]?.seq ?? firstSeq) < firstSeq;
   if (added.length === 0 && !isTrimmed) return known;
   const kept = isTrimmed ? known.filter(({ seq }) => seq >= firstSeq) : known;
-  return [...kept, ...added.filter(({ seq }) => seq > last)];
+  // One that we have already was changed, such as a message that is now confirmed.
+  const changed = new Map(added.flatMap((e) => (e.seq <= last ? [[e.seq, e] as const] : [])));
+  const current = changed.size === 0 ? kept : kept.map((entry) => changed.get(entry.seq) ?? entry);
+  // It can also be changed before it is shown for the first time.
+  const newer = new Map(added.flatMap((e) => (e.seq > last ? [[e.seq, e] as const] : [])));
+  return [...current, ...newer.values()];
 }
 
 export async function followConnections(): Promise<void> {

@@ -13,7 +13,7 @@ const labels: Readonly<Record<string, string>> = {
   auth: 'Auth',
   settings: 'Request settings',
   connection: 'Connection settings',
-  listeners: 'Events',
+  listeners: 'Events and subscriptions',
   messages: 'Saved messages',
   description: 'Description',
   preRequestScript: 'Pre-request script',

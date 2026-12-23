@@ -1,3 +1,4 @@
+import { emptyOutgoing } from './realtime/request.ts';
 import { describe, expect, it } from 'vitest';
 import { findInRequest, findInResponse, looksSecret } from './findSecrets.ts';
 import { emptyRequest, newRow } from './requests.ts';
@@ -56,6 +57,25 @@ describe('finding secrets', () => {
     };
     const content = { ...emptyRequest('socketio'), messages: [message] };
     expect(findInRequest(content)).toEqual(['Message “Join”']);
+  });
+
+  it('looks in the last will and the user properties of MQTT', () => {
+    const base = emptyRequest('mqtt');
+    if (base.connection.type !== 'mqtt') throw new Error('Wrong type');
+    const text = '{"token":"abcd12345"}';
+    const will = { ...base.connection.will, payload: { format: 'json' as const, text } };
+    const message = {
+      ...{ ...emptyOutgoing.mqtt, id: crypto.randomUUID(), name: 'On' },
+      properties: {
+        ...emptyOutgoing.mqtt.properties,
+        user: [{ key: 'api-key', value: 'abcd12345' }],
+      },
+    };
+    const connection = { ...base.connection, will };
+    expect(findInRequest({ ...base, connection, messages: [message] })).toEqual([
+      'Message “On”',
+      'Last will',
+    ]);
   });
 
   it('looks in responses, except for cookies, which are not shared', () => {

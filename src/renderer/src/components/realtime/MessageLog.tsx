@@ -33,6 +33,7 @@ import { notify } from '../../stores/ui.ts';
 import { CodeEditor } from '../CodeEditor.tsx';
 import { Button, inputStyle } from '../ui.tsx';
 import { PhaseDot } from './ConnectionBar.tsx';
+import { Swatch } from './Swatch.tsx';
 
 const ROW = 26;
 const DETAIL = 260;
@@ -59,7 +60,7 @@ const clock = new Intl.DateTimeFormat(undefined, {
   fractionalSecondDigits: 3,
 });
 
-export function MessageLog({ tabId }: { tabId: string }) {
+export function MessageLog({ tabId, isMqtt = false }: { tabId: string; isMqtt?: boolean }) {
   const view = useConnections((s) => s[tabId]);
   if (!view) {
     return (
@@ -68,7 +69,7 @@ export function MessageLog({ tabId }: { tabId: string }) {
       </div>
     );
   }
-  return <Log tabId={tabId} view={view} />;
+  return <Log tabId={tabId} view={view} isMqtt={isMqtt} />;
 }
 
 /** The numbers of the messages that contain a text, kept up to date. Undefined while empty. */
@@ -105,7 +106,7 @@ function useSearch(tabId: string, text: string): ReadonlySet<number> | undefined
   return found?.text === text ? found.seqs : new Set();
 }
 
-function Log({ tabId, view }: { tabId: string; view: ConnectionView }) {
+function Log({ tabId, view, isMqtt }: { tabId: string; view: ConnectionView; isMqtt: boolean }) {
   const [filter, setFilter] = useTabMemory<LogKind | 'all'>(`${tabId}:filter`, 'all');
   const [search, setSearch] = useTabMemory(`${tabId}:search`, '');
   /** What was there when the display was paused. */
@@ -158,12 +159,12 @@ function Log({ tabId, view }: { tabId: string; view: ConnectionView }) {
         </div>
         {names.length > 0 && (
           <select
-            aria-label="Event to show"
+            aria-label={isMqtt ? 'Topic to show' : 'Event to show'}
             value={event}
             onChange={({ target }) => setEvent(target.value)}
             className={`${inputStyle} h-6 max-w-40 px-1 text-xs`}
           >
-            <option value="">Any event</option>
+            <option value="">{isMqtt ? 'Any topic' : 'Any event'}</option>
             {names.map((name) => (
               <option key={name} value={name}>
                 {name}
@@ -468,7 +469,7 @@ const icons = { sent: ArrowUp, received: ArrowDown, system: Info };
 const iconColors = { sent: 'text-post', received: 'text-get', system: 'text-muted' };
 
 function Row({
-  entry: { seq, at, kind, preview, size, isError, isBinary, event, tags },
+  entry: { seq, at, kind, preview, size, isError, isBinary, event, tags, color },
   isOpen,
   isTabStop,
   onToggle,
@@ -494,6 +495,7 @@ function Row({
       <Arrow size={12} className="shrink-0 text-muted" />
       <Icon size={13} className={`shrink-0 ${isError ? 'text-danger' : iconColors[kind]}`} />
       <span className="sr-only">{isError ? 'Error' : kindLabels[kind]}</span>
+      {color && <Swatch color={color} />}
       {event !== null && (
         <span className="max-w-[35%] shrink-0 truncate font-mono font-semibold">{event}</span>
       )}
@@ -535,7 +537,7 @@ function Detail({
   links: readonly MessageLink[];
   onGoTo: (seq: number) => void;
 }) {
-  const { seq, kind, isBinary, size, preview } = entry;
+  const { seq, kind, isBinary, size, preview, facts } = entry;
   const [detail, setDetail] = useState<MessageDetail>();
   const [error, setError] = useState<string>();
   const [chosen, setMode] = useState<Mode>();
@@ -618,6 +620,20 @@ function Detail({
           )}
         </div>
       </div>
+      {facts.length > 0 && (
+        <dl
+          aria-label="Properties"
+          tabIndex={0}
+          className="flex max-h-20 shrink-0 flex-wrap gap-x-4 overflow-y-auto border-t border-line px-3 py-1 text-xs select-text"
+        >
+          {facts.map(([name, value], i) => (
+            <div key={i} className="flex min-w-0 gap-1">
+              <dt className="shrink-0 text-muted">{name}:</dt>
+              <dd className="font-mono break-all">{value}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
       <div className="min-h-0 flex-1 border-t border-line">
         {error ? (
           <p role="alert" className="p-3 text-danger">

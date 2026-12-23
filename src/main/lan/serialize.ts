@@ -133,6 +133,17 @@ function connectionOf(connection: Connection): Connection {
       const fields = { version, namespace, path, transports, authPayload, allEvents };
       return { type: 'socketio', ...fields, retry: { enabled, maxAttempts } };
     }
+    case 'mqtt': {
+      const { version, clientId, clean, keepAliveSeconds, sessionExpirySeconds } = connection;
+      const { enabled, maxAttempts } = connection.retry;
+      const { topic, payload, qos, retain } = connection.will;
+      const { format, text } = payload;
+      return {
+        ...{ type: 'mqtt', version, clientId, clean, keepAliveSeconds, sessionExpirySeconds },
+        will: { enabled: connection.will.enabled, topic, payload: { format, text }, qos, retain },
+        retry: { enabled, maxAttempts },
+      };
+    }
   }
 }
 
@@ -142,17 +153,28 @@ const authPayloadOf = ({ text, secretId }: AuthPayload): AuthPayload => ({
   secretId,
 });
 
-const listenerOf = ({ type, id, event, enabled }: Listener): Listener => ({
-  type,
-  id,
-  event,
-  enabled,
-});
+function listenerOf(listener: Listener): Listener {
+  const { id, enabled } = listener;
+  if (listener.type === 'socketio') {
+    return { type: 'socketio', id, event: listener.event, enabled };
+  }
+  const { topic, qos, color, description } = listener;
+  return { type: 'mqtt', id, topic, qos, enabled, color, description };
+}
 
 function messageOf(message: SavedMessage): SavedMessage {
   const { id, name } = message;
   if (message.type === 'websocket') {
     return { type: 'websocket', id, name, payload: payloadOf(message.payload) };
+  }
+  if (message.type === 'mqtt') {
+    const { topic, payload, qos, retain, properties } = message;
+    const { contentType, responseTopic, correlationData, expirySeconds } = properties;
+    const user = properties.user.map(({ key, value }) => ({ key, value }));
+    return {
+      ...{ type: 'mqtt', id, name, topic, payload: payloadOf(payload), qos, retain },
+      properties: { contentType, responseTopic, correlationData, expirySeconds, user },
+    };
   }
   const { event, args, ack } = message;
   const { enabled, timeoutSeconds } = ack;

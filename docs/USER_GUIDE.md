@@ -65,6 +65,19 @@ Choose **Socket.IO** the same way, and enter the address of the server, such as 
 - **Auth payload**, under **Auth**: JSON that the server may ask for. If you type values in it, all of it is encrypted. Others you share with only see its structure, and fill in their own.
 - **Settings:** the namespace, handshake path, transports and **Client version**. Version 4 also works with servers of version 3. A server of version 2 needs version 2, and LanPost says so if it notices.
 
+## MQTT
+
+Choose **MQTT** the same way, and enter the address of the broker, such as `mqtt://localhost:1883`. `mqtts://`, `ws://` and `wss://` work too. Without a port, LanPost uses the usual one.
+
+- **Subscriptions:** add the topics you want to see. A `+` stands for one level, and a `#` at the end for everything below it. Each line shows what the broker allowed. Changes apply at once while you are connected. LanPost asks before it subscribes to `#` alone, because a busy broker can send more than your computer can handle.
+- **Message:** enter a topic, choose the QoS, and turn on **Retain** if the broker should keep the message for those who subscribe later. An empty message with **Retain** removes the one it keeps. With QoS 1 and 2, the list shows **confirmed** once the broker has it.
+- **Properties**, for version 5.0: content type, response topic, correlation data, expiry and your own.
+- **Auth:** a user name and password for the broker. The auth of the project is not used here.
+- **Last will:** a message that the broker sends to others if your connection is lost.
+- **Settings:** version 5.0 or 3.1.1, the client ID, and how the session is kept. Leave the client ID empty unless the broker needs a certain one: a broker disconnects the first client when a second one uses the same ID.
+
+The proxy in the settings is used for `ws://` and `wss://` only.
+
 ## Open connections
 
 A connection stays open while you use other tabs. In a shared project, others get the request and its saved messages. Each person connects from their own computer, and nobody sees your messages. For files, others only see the name.

@@ -1,3 +1,4 @@
+import { isEverything } from '../../../shared/realtime/topics.ts';
 import { findInRequest, findInResponse, hasSecretText } from '../../../shared/findSecrets.ts';
 import type { Edit } from '../../../shared/edits.ts';
 import { fieldLabel, settle } from '../../../shared/merge.ts';
@@ -815,6 +816,15 @@ export function connect(tabId: string): void {
   const { workspaceId } = useTabs.getState();
   if (tab?.kind !== 'request' || !workspaceId || isOpen(tabId)) return;
   const request = tabContent(tab, requestOf(tab));
+  const everything = request.listeners.filter(asksForEverything);
+  if (everything.length > 0) {
+    const run = () => {
+      for (const { id } of everything) agreed.add(id);
+      connect(tabId);
+    };
+    openDialog({ ...everythingWarning, run });
+    return;
+  }
   const requestId = requestOf(tab)?.id ?? null;
   const projectId = projectOfTab(tab);
   attempt(() => unwrap(api.openConnection({ tabId, workspaceId, requestId, projectId, request })));
@@ -855,6 +865,55 @@ export function chooseEvents(
   if (isOpen(tabId)) attempt(() => unwrap(api.chooseEvents({ tabId, allEvents, listeners })));
 }
 
+/** Subscriptions to everything that the user has agreed to, by their IDs. */
+const agreed = new Set<string>();
+const asksForEverything = (listener: Listener) =>
+  listener.type === 'mqtt' &&
+  listener.enabled &&
+  isEverything(listener.topic) &&
+  !agreed.has(listener.id);
+const everythingWarning = {
+  kind: 'confirm',
+  title: 'Subscribe to every topic?',
+  confirm: 'Subscribe',
+  message:
+    'The topic # brings all messages of the broker. On a busy one, that can be more than this computer and your network can handle.',
+} as const;
+
+/** Changes the subscriptions of a request. */
+export const editSubscriptions = (tabId: string, listeners: Listener[]) =>
+  editRequest(tabId, { listeners });
+
+/** Brings an open connection in line with the subscriptions of its request. */
+export function applySubscriptions(tabId: string): void {
+  const tab = getTab(tabId);
+  if (!tab || !isOpen(tabId)) return;
+  const { listeners } = tabContent(tab, requestOf(tab));
+  const everything = listeners.filter(asksForEverything);
+  const ids = new Set(everything.map(({ id }) => id));
+  const setEnabled = (enabled: boolean) => {
+    const current = getTab(tabId);
+    if (!current) return;
+    const now = tabContent(current, requestOf(current)).listeners;
+    editSubscriptions(
+      tabId,
+      now.map((listener) => (ids.has(listener.id) ? { ...listener, enabled } : listener)),
+    );
+  };
+  if (everything.length > 0) {
+    // It stays off unless the user agrees.
+    setEnabled(false);
+    const run = () => {
+      for (const id of ids) agreed.add(id);
+      setEnabled(true);
+      applySubscriptions(tabId);
+    };
+    openDialog({ ...everythingWarning, run });
+  }
+  const chosen = listeners.filter(({ id }) => !ids.has(id));
+  attempt(() => unwrap(api.chooseEvents({ tabId, allEvents: false, listeners: chosen })));
+}
+
 const messagesOf = (tabId: string): readonly SavedMessage[] => {
   const tab = getTab(tabId);
   return tab ? tabContent(tab, requestOf(tab)).messages : [];
@@ -864,7 +923,12 @@ const messagesOf = (tabId: string): readonly SavedMessage[] => {
 export function keepMessage(tabId: string): void {
   const message = composedIn(tabId);
   if (!message) return;
-  const text = message.type === 'socketio' ? message.event : describeMessage(message);
+  const text =
+    message.type === 'socketio'
+      ? message.event
+      : message.type === 'mqtt'
+        ? message.topic
+        : describeMessage(message);
   const name = text.replace(/\s+/g, ' ').trim().slice(0, 40) || 'Message';
   askName('Save message', 'Save', name, (chosen) => {
     const saved = { ...message, id: crypto.randomUUID(), name: chosen };

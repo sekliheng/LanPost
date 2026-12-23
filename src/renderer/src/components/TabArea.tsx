@@ -238,7 +238,7 @@ function RequestTab({ tab }: { tab: Tab }) {
               isHttp ? (
                 <ResponsePane tabId={tab.id} response={response} />
               ) : (
-                <MessageLog tabId={tab.id} />
+                <MessageLog tabId={tab.id} isMqtt={typeOf(content) === 'mqtt'} />
               )
             }
           />

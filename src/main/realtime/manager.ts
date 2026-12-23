@@ -1,7 +1,10 @@
+import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { createWriteStream } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import { finished } from 'node:stream/promises';
+import { APP_NAME } from '../../shared/app.ts';
+import { emptyAuth } from '../../shared/auth.ts';
 import type { Failure } from '../../shared/http.ts';
 import type { IpcInput } from '../../shared/ipc.ts';
 import {
@@ -17,21 +20,43 @@ import {
   type MessageDetail,
   type Phase,
 } from '../../shared/realtime/connection.ts';
-import type { Listener, Outgoing, RequestType } from '../../shared/realtime/request.ts';
+import {
+  emptyConnections,
+  type Listener,
+  type Outgoing,
+  type RequestType,
+} from '../../shared/realtime/request.ts';
+import { topicProblem } from '../../shared/realtime/topics.ts';
 import type { Resolver } from '../../shared/resolveRequest.ts';
 import { badgeOf, typeOf, type RequestContent } from '../../shared/requests.ts';
 import { proxyOrigin, type Network } from '../http/engine.ts';
 import { CancelledError, describeFailure, InputError, TimeoutError } from '../http/errors.ts';
 import { Masker } from '../http/mask.ts';
 import type { OAuthService } from '../http/oauth.ts';
-import { checkProblems, createResolver, missingSecret, prepareRequest } from '../http/prepare.ts';
+import {
+  checkProblems,
+  createResolver,
+  missingSecret,
+  prepareRequest,
+  readSecret,
+} from '../http/prepare.ts';
 import { AppError } from '../services/errors.ts';
 import type { Services } from '../services/index.ts';
 import { AUTH_FIELD } from '../services/localValues.ts';
-import type { CloseWith, Ending, Link, LinkEvents, LinkInput, Note } from './adapter.ts';
+import type {
+  CloseWith,
+  Ending,
+  Link,
+  LinkEvents,
+  LinkInput,
+  LiveListener,
+  Note,
+  ReadyMessage,
+} from './adapter.ts';
 import { RefusedError } from './adapter.ts';
 import { MessageLog, type Marks } from './log.ts';
-import { fillAuthPayload, readAuthPayload, readyMessage } from './payload.ts';
+import { openMqtt } from './mqtt.ts';
+import { encodePayload, fillAuthPayload, readAuthPayload, readyMessage } from './payload.ts';
 import { openSocketIO, writeArguments } from './socketio.ts';
 import { openWebSocket } from './websocket.ts';
 
@@ -39,6 +64,7 @@ type LiveType = Exclude<RequestType, 'http'>;
 const adapters: Record<LiveType, (input: LinkInput) => Promise<Link>> = {
   websocket: openWebSocket,
   socketio: openSocketIO,
+  mqtt: openMqtt,
 };
 
 export interface ConnectionTools {
@@ -180,6 +206,7 @@ class Session {
   #limit = 0;
   #status: ConnectionStatus = {
     ...{ phase: 'disconnected', since: Date.now(), retry: null, info: [], failure: null },
+    subscriptions: [],
   };
   #input: OpenInput | undefined;
   #link: Link | undefined;
@@ -255,8 +282,7 @@ class Session {
     }
     const { projectId } = this.#placeOf(this.#input);
     const resolver = await createResolver(services, projectId);
-    const version = connection.type === 'socketio' ? connection.version : undefined;
-    const ready = await readyMessage(message, version, resolver, (id) =>
+    const ready = await readyMessage(message, connection, resolver, (id) =>
       services.localValues.getFilePath(id),
     );
     try {
@@ -270,10 +296,7 @@ class Session {
     const link = this.#link as Link | undefined;
     if (!link) throw notConnected();
     const masker = new Masker(resolver.secrets);
-    const { data, isBinary, ...marks } =
-      ready.type === 'websocket'
-        ? { data: ready.data, isBinary: ready.isBinary }
-        : { event: masker.text(ready.event), ...writeArguments(ready.args) };
+    const { data, isBinary, ...marks } = shownAs(ready, connection, masker);
     const shown = isBinary ? data : Buffer.from(masker.text(data.toString()));
     // Logged first, because the answer can arrive before the sending is confirmed.
     const { seq } = this.#addMessage('sent', shown, isBinary, marks);
@@ -288,13 +311,13 @@ class Session {
   /** Applies at once, and to the next connection as well. */
   async listen({ allEvents, listeners }: EventChoice): Promise<void> {
     const input = this.#input;
-    if (input?.request.connection.type !== 'socketio') return;
-    const connection = { ...input.request.connection, allEvents };
+    if (!input) return;
+    const old = input.request.connection;
+    const connection = old.type === 'socketio' ? { ...old, allEvents } : old;
     this.#input = { ...input, request: { ...input.request, connection, listeners } };
     const { projectId } = this.#placeOf(input);
     const resolver = await createResolver(this.#tools.services, projectId);
-    // While a name is being typed, a variable in it may not exist yet.
-    this.#link?.listen?.(allEvents ? null : namesOf(listeners, (text) => resolver.text(text)));
+    this.#link?.listen?.(fillListeners(listeners, resolver), allEvents);
   }
 
   #placeOf({ requestId, projectId }: OpenInput) {
@@ -338,6 +361,16 @@ class Session {
           this.#status = { ...this.#status, info };
           this.#flush();
         }),
+      tags: (seq, tags) =>
+        later(() => {
+          const entry = this.log.setTags(seq, tags);
+          if (entry) this.#show(entry);
+        }),
+      subscriptions: (subscriptions) =>
+        later(() => {
+          this.#status = { ...this.#status, subscriptions };
+          this.#flush();
+        }),
       ended: (ending) => later(() => this.#ended(ending, input)),
     };
     try {
@@ -345,16 +378,22 @@ class Session {
       const resolver = await createResolver(services, place.projectId);
       const { connection } = request;
       const fill = (text: string) => resolver.text(text);
-      const filled = fillConnection(connection, fill);
-      const listensTo =
-        connection.type === 'socketio' && !connection.allEvents
-          ? namesOf(request.listeners, fill)
-          : null;
+      const filled = fillConnection(connection, fill, this.#ownClientId(input));
+      const isAll = connection.type === 'socketio' && connection.allEvents;
+      // Those that are off, or not used, may name variables that do not exist.
+      const used = isAll ? [] : request.listeners.filter((listener) => listener.enabled);
+      const listeners = fillListeners(used, resolver);
       let prepared;
       let authPayload: object | undefined;
+      let login: LinkInput['login'];
+      let will: LinkInput['will'];
       try {
         const payload = await this.#authPayloadOf(connection, resolver);
-        prepared = await prepareRequest(services, oauth, resolver, request, place, signal);
+        login = await this.#loginOf(request, resolver);
+        will = await readWill(connection, resolver);
+        const isMqtt = connection.type === 'mqtt';
+        const plain = isMqtt ? { ...request, auth: emptyAuth.none } : request;
+        prepared = await prepareRequest(services, oauth, resolver, plain, place, signal);
         // Only now, when it is known that every variable had a value.
         authPayload = readAuthPayload(payload, resolver);
       } finally {
@@ -364,7 +403,8 @@ class Session {
       url = prepared.request.url;
       const type = typeOf(request) as LiveType;
       const link = await adapters[type]({
-        ...{ credentials: prepared.credentials, signal, events, authPayload, listensTo },
+        ...{ credentials: prepared.credentials, signal, events, authPayload, listeners },
+        ...{ login, will },
         request: { ...prepared.request, connection: filled },
         network: {
           ...network,
@@ -420,6 +460,33 @@ class Session {
     }
   }
 
+  /**
+   * A broker disconnects a client when another one comes with the same ID. So each computer has
+   * its own for each request, which stays the same for sessions that go on.
+   */
+  #ownClientId({ requestId, tabId }: OpenInput): string {
+    const { localActor } = this.#tools.services;
+    const hash = createHash('sha256')
+      .update(`${localActor.deviceId}:${requestId ?? tabId}`)
+      .digest('hex');
+    // Some brokers only take 23 characters.
+    return `${APP_NAME.toLowerCase()}-`.slice(0, 11) + hash.slice(0, 12);
+  }
+
+  /** The user name and password for a broker. They are never taken from the project. */
+  async #loginOf(
+    { connection, auth }: RequestContent,
+    resolver: Resolver,
+  ): Promise<LinkInput['login']> {
+    if (connection.type !== 'mqtt' || auth.type !== 'basic') return undefined;
+    const username = resolver.text(auth.username);
+    const { localValues } = this.#tools.services;
+    return {
+      username,
+      password: await readSecret(auth.password, 'password', resolver, localValues),
+    };
+  }
+
   /** With variables filled in. Empty if there is none. */
   async #authPayloadOf(
     connection: RequestContent['connection'],
@@ -472,9 +539,9 @@ class Session {
 
   #setStatus(
     phase: Phase,
-    { retry = null, info = [], failure = null }: Partial<ConnectionStatus> = {},
+    { retry = null, info = [], failure = null, subscriptions = [] }: Partial<ConnectionStatus> = {},
   ): void {
-    this.#status = { phase, since: Date.now(), retry, info, failure };
+    this.#status = { phase, since: Date.now(), retry, info, failure, subscriptions };
     this.#flush();
     if (isOpenPhase(phase)) return;
     for (const resolve of this.#whenIdle.splice(0)) resolve();
@@ -521,7 +588,10 @@ class Session {
     failure: Failure | null,
   ): void {
     const { history, localActor } = this.#tools.services;
-    const saved: RequestContent = { ...request, messages: [] };
+    const saved: RequestContent = {
+      ...{ ...request, messages: [] },
+      connection: withoutWill(request.connection),
+    };
     history.add(
       {
         ...{ workspaceId, requestId, sentAt, url, durationMs },
@@ -538,20 +608,91 @@ class Session {
 function fillConnection(
   connection: RequestContent['connection'],
   fill: (text: string) => string,
+  ownClientId: string,
 ): RequestContent['connection'] {
   if (connection.type === 'http') return connection;
   if (connection.type === 'websocket') {
     return { ...connection, subprotocols: fill(connection.subprotocols) };
   }
+  if (connection.type === 'mqtt') {
+    return { ...connection, clientId: fill(connection.clientId).trim() || ownClientId };
+  }
   const { namespace, path } = connection;
   return { ...connection, namespace: fill(namespace), path: fill(path) };
 }
 
-const namesOf = (
-  listeners: readonly Listener[],
-  fill: (text: string) => string,
-): ReadonlySet<string> =>
-  new Set(listeners.filter((l) => l.enabled).map(({ event }) => fill(event).trim()));
+/** A variable that does not exist, or not yet while it is being typed, only stops its own entry. */
+function fillListeners(listeners: readonly Listener[], resolver: Resolver): LiveListener[] {
+  return listeners.map((listener) => {
+    const before = resolver.problems.length;
+    const filled =
+      listener.type === 'mqtt'
+        ? { ...listener, topic: resolver.text(listener.topic).trim() }
+        : { ...listener, event: resolver.text(listener.event).trim() };
+    const problem = resolver.problems[before];
+    return problem ? { ...filled, problem: `The variable “${problem.name}” has no value` } : filled;
+  });
+}
+
+async function readWill(
+  connection: RequestContent['connection'],
+  resolver: Resolver,
+): Promise<LinkInput['will']> {
+  if (connection.type !== 'mqtt' || !connection.will.enabled) return undefined;
+  const { payload, qos, retain } = connection.will;
+  const topic = resolver.text(connection.will.topic).trim();
+  const wrong = (reason: string) =>
+    new InputError('input', 'The last will cannot be sent like this.', reason, [
+      'Correct it in the Last will tab, or turn it off.',
+    ]);
+  const problem = topicProblem(topic);
+  if (problem) throw wrong(problem);
+  try {
+    const { data } = await encodePayload(payload, resolver, () => undefined);
+    return { topic, qos, retain, data };
+  } catch (error) {
+    throw error instanceof AppError ? wrong(error.message) : error;
+  }
+}
+
+/** It can hold anything, like messages, which are not kept either. */
+const withoutWill = (connection: RequestContent['connection']): RequestContent['connection'] =>
+  connection.type === 'mqtt' ? { ...connection, will: emptyConnections.mqtt.will } : connection;
+
+/** What the log shows of a message that is sent, without secrets. */
+function shownAs(
+  ready: ReadyMessage,
+  connection: RequestContent['connection'],
+  masker: Masker,
+): Marks & { data: Buffer; isBinary: boolean } {
+  switch (ready.type) {
+    case 'websocket':
+      return { data: ready.data, isBinary: ready.isBinary };
+    case 'socketio':
+      return { event: masker.text(ready.event), ...writeArguments(ready.args) };
+    case 'mqtt': {
+      const { topic, data, isBinary, qos, retain, properties } = ready;
+      const { contentType, responseTopic, correlationData, expirySeconds, user } = properties;
+      const isNew = connection.type === 'mqtt' && connection.version === '5.0';
+      const facts: [string, string][] = [
+        ['Content type', contentType],
+        ['Response topic', responseTopic],
+        ['Correlation data', correlationData],
+        ['Expires after', expirySeconds === 0 ? '' : `${expirySeconds} s`],
+        ...user.map(({ key, value }): [string, string] => [key, value]),
+      ];
+      return {
+        ...{ data, isBinary, event: masker.text(topic) },
+        tags: [`QoS ${qos}`, ...(retain ? ['retain'] : [])],
+        facts: isNew
+          ? facts
+              .filter(([, value]) => value !== '')
+              .map(([name, value]) => [name, masker.text(value).slice(0, 1_000)])
+          : [],
+      };
+    }
+  }
+}
 
 /** The same advice, with addresses as they are written for this type. */
 function asLive(failure: Failure): Failure {

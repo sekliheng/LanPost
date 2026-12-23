@@ -12,9 +12,9 @@ export const MAX_LOG_BYTES = 200_000_000;
 const SEARCH_STEP = 4_000_000;
 
 /** What an entry can have besides its content. */
-export type Marks = Partial<Pick<LogEntry, 'event' | 'tags' | 'replyTo'>>;
+export type Marks = Partial<Pick<LogEntry, 'event' | 'tags' | 'replyTo' | 'facts' | 'color'>>;
 
-const unmarked = { event: null, tags: [], replyTo: null };
+const unmarked = { event: null, tags: [], replyTo: null, facts: [], color: null };
 
 interface Stored {
   entry: LogEntry;
@@ -98,6 +98,14 @@ export class MessageLog {
     return entry;
   }
 
+  /** Changes what is said about a message. Undefined if it is gone. */
+  setTags(seq: number, tags: string[]): LogEntry | undefined {
+    const stored = this.find(seq);
+    if (!stored) return undefined;
+    stored.entry = { ...stored.entry, tags };
+    return stored.entry;
+  }
+
   clear(): void {
     this.#stored.length = 0;
     this.#bytes = 0;
@@ -129,6 +137,7 @@ export class MessageLog {
       const isFound =
         shown.includes(wanted) ||
         entry.event?.toLowerCase().includes(wanted) === true ||
+        entry.facts.some((fact) => fact.join(': ').toLowerCase().includes(wanted)) ||
         (!entry.isBinary && data.toString('utf8').toLowerCase().includes(wanted));
       if (isFound) found.push(entry.seq);
       done += data.length;
@@ -145,7 +154,7 @@ export class MessageLog {
     yield '[';
     let isFirst = true;
     for (const { entry, data } of [...this.#stored]) {
-      const { at, kind, isBinary, isError, preview, size, event, tags, replyTo } = entry;
+      const { at, kind, isBinary, isError, preview, size, event, tags, replyTo, facts } = entry;
       const time = new Date(at).toISOString();
       const line =
         kind === 'system'
@@ -155,6 +164,7 @@ export class MessageLog {
               ...(event !== null && { event }),
               ...(tags.length > 0 && { notes: tags }),
               ...(replyTo !== null && { answersNumber: replyTo }),
+              ...(facts.length > 0 && { properties: facts }),
               ...{ size, encoding: isBinary ? 'base64' : 'text' },
               data: data.toString(isBinary ? 'base64' : 'utf8'),
             };

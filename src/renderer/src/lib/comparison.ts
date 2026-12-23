@@ -2,6 +2,7 @@ import { authLabels, type Auth, type SecretText } from '../../../shared/auth.ts'
 import {
   describePayload,
   formatLabels,
+  mqttVersionLabels,
   socketioVersionLabels,
   transportLabels,
   type Connection,
@@ -46,6 +47,19 @@ function describeConnection(connection: Connection): string {
   if (connection.type === 'http') return '';
   const { retry } = connection;
   const reconnect = `Reconnect: ${retry.enabled ? `up to ${retry.maxAttempts} times` : 'no'}`;
+  if (connection.type === 'mqtt') {
+    const { version, clientId, clean, keepAliveSeconds, sessionExpirySeconds, will } = connection;
+    return [
+      `MQTT: ${mqttVersionLabels[version]}`,
+      `Client ID: ${clientId || 'automatic'}`,
+      `Clean start: ${clean ? 'yes' : 'no'}`,
+      `Keep alive: ${keepAliveSeconds === 0 ? 'off' : `${keepAliveSeconds} seconds`}`,
+      `Session expiry: ${sessionExpirySeconds} seconds`,
+      `Last will: ${will.enabled ? `${will.topic}, QoS ${will.qos}${will.retain ? ', retained' : ''}` : 'none'}`,
+      ...(will.enabled ? [will.payload.text] : []),
+      reconnect,
+    ].join('\n');
+  }
   if (connection.type === 'socketio') {
     const { version, namespace, path, transports, authPayload, allEvents } = connection;
     return [
@@ -68,8 +82,8 @@ function describeConnection(connection: Connection): string {
 }
 
 const describeMessage = (message: SavedMessage): string =>
-  message.type === 'websocket'
-    ? `${message.name} (${formatLabels[message.payload.format]})\n${describePayload(message.payload)}`
+  message.type !== 'socketio'
+    ? `${message.name}${message.type === 'mqtt' ? `: ${message.topic}, QoS ${message.qos}${message.retain ? ', retained' : ''}` : ''} (${formatLabels[message.payload.format]})\n${describePayload(message.payload)}`
     : [
         `${message.name}: ${message.event}${message.ack.enabled ? ` (acknowledged within ${message.ack.timeoutSeconds} s)` : ''}`,
         ...message.args.map((p) => `(${formatLabels[p.format]}) ${describePayload(p)}`),
@@ -101,7 +115,11 @@ export function describePart(content: RequestContent, part: ContentGroup): strin
       return content.messages.map(describeMessage).join('\n\n');
     case 'listeners':
       return content.listeners
-        .map(({ event, enabled }) => `${enabled ? '' : '(off) '}${event}`)
+        .map((l) =>
+          l.type === 'mqtt'
+            ? `${l.enabled ? '' : '(off) '}${l.topic}, QoS ${l.qos}, ${l.color}${l.description ? `  (${l.description})` : ''}`
+            : `${l.enabled ? '' : '(off) '}${l.event}`,
+        )
         .join('\n');
     case 'settings': {
       const { timeoutMs, followRedirects, verifyTls } = content.settings;

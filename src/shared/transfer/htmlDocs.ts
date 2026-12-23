@@ -4,6 +4,7 @@ import { hasSecretText, looksSecret } from '../findSecrets.ts';
 import { renderMarkdown } from '../markdown.ts';
 import {
   formatLabels,
+  mqttVersionLabels,
   socketioVersionLabels,
   transportLabels,
   type Connection,
@@ -221,6 +222,20 @@ function connectionPart(connection: Exclude<Connection, { type: 'http' }>): stri
     const names = connection.subprotocols.trim();
     return names === '' ? '' : `<p>Subprotocols: ${code(names)}</p>`;
   }
+  if (connection.type === 'mqtt') {
+    const { version, clientId, clean, keepAliveSeconds, will } = connection;
+    return [
+      `<p>MQTT: ${escape(mqttVersionLabels[version])}</p>`,
+      `<p>Client ID: ${clientId.trim() === '' ? 'any, but each client needs its own' : code(clientId)}</p>`,
+      `<p>Clean start: ${clean ? 'yes' : 'no'}. Keep alive: ${keepAliveSeconds} seconds.</p>`,
+      ...(will.enabled
+        ? [
+            `<h6>Last will: ${code(will.topic)} (QoS ${will.qos}${will.retain ? ', retained' : ''})</h6>`,
+            payloadPart(will.payload),
+          ]
+        : []),
+    ].join('');
+  }
   const { version, namespace, path, transports, authPayload } = connection;
   const payload = version === 'v2' ? '' : authPayload.text.trim();
   return [
@@ -236,7 +251,16 @@ const listenersPart = (listeners: readonly Listener[]): string =>
   table(
     'Events from the server',
     ['Name'],
-    listeners.filter(({ event }) => event.trim() !== '').map(({ event }) => [code(event)]),
+    listeners.flatMap((l) => (l.type === 'socketio' && l.event.trim() ? [[code(l.event)]] : [])),
+  ) +
+  table(
+    'Subscriptions',
+    ['Topic', 'QoS', 'Description'],
+    listeners.flatMap((l) =>
+      l.type === 'mqtt' && l.topic.trim()
+        ? [[code(l.topic), String(l.qos), escape(l.description)]]
+        : [],
+    ),
   );
 
 function messagePart(message: SavedMessage): string {
@@ -244,6 +268,27 @@ function messagePart(message: SavedMessage): string {
   if (message.type === 'websocket') {
     const { payload } = message;
     return title(` (${escape(formatLabels[payload.format])})`) + payloadPart(payload);
+  }
+  if (message.type === 'mqtt') {
+    const { topic, payload, qos, retain, properties } = message;
+    const { contentType, responseTopic, correlationData, expirySeconds, user } = properties;
+    const rows = [
+      ['Content type', contentType],
+      ['Response topic', responseTopic],
+      ['Correlation data', correlationData],
+      ['Expires after', expirySeconds === 0 ? '' : `${expirySeconds} seconds`],
+      ...user.map(({ key, value }) => [key, looksSecret(key, value) ? '(secret)' : value]),
+    ].filter(([, value]) => value !== '');
+    return [
+      title(` (${escape(formatLabels[payload.format])})`),
+      `<p>Topic: ${code(topic)}, QoS ${qos}${retain ? ', retained' : ''}</p>`,
+      table(
+        'Properties',
+        ['Name', 'Value'],
+        rows.map((row) => row.map(code)),
+      ),
+      payloadPart(payload),
+    ].join('');
   }
   const { event, args, ack } = message;
   return [

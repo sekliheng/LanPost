@@ -225,10 +225,11 @@ const methodColors: Record<string, string> = {
   DELETE: 'text-danger',
   WS: 'text-accent',
   IO: 'text-put',
+  MQ: 'text-patch',
 };
 
 /** An address without the part that is almost always the same. */
-export const shortUrl = (url: string) => url.replace(/^(?:http|ws)s?:\/\//i, '');
+export const shortUrl = (url: string) => url.replace(/^(?:http|ws|mqtt)s?:\/\//i, '');
 
 export const methodColor = (method: string) => methodColors[method.toUpperCase()] ?? 'text-muted';
 

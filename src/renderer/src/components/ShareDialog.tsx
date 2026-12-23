@@ -9,6 +9,26 @@ import { SecretWarnings } from './SecretWarnings.tsx';
 import { RoleHelp, RoleSelect } from './RoleSelect.tsx';
 import { Button, inputStyle, Modal } from './ui.tsx';
 
+/** A broker lets only one client with the same ID in. */
+function ClientIdWarning({ rootId }: { rootId: string }) {
+  const requests = useReady((s) => s.requests);
+  const found = [...requests.values()].filter(
+    ({ projectId, connection }) =>
+      projectId === rootId && connection.type === 'mqtt' && connection.clientId.trim() !== '',
+  );
+  if (found.length === 0) return null;
+  return (
+    <section aria-label="Fixed client IDs" className="rounded border border-line p-3">
+      <h3 className="font-semibold">These MQTT requests have a fixed client ID</h3>
+      <p className="mt-1">
+        A broker disconnects the first person when a second one connects with the same ID. Empty the
+        client ID in their settings, and each computer uses its own.
+      </p>
+      <p className="mt-2 font-medium">{found.map(({ name }) => name).join(', ')}</p>
+    </section>
+  );
+}
+
 export function ShareDialog({ rootId }: { rootId: string }) {
   const document = useReady((s) => s.documents.get(rootId));
   const project = useReady((s) => s.projects.get(rootId));
@@ -29,6 +49,7 @@ export function ShareDialog({ rootId }: { rootId: string }) {
           what={what}
           advice="Others will see them. To keep a value private, put it in a secret variable or in the auth settings."
         />
+        <ClientIdWarning rootId={rootId} />
         {isParentShared && (
           <p>
             This document is in “{parent?.name}”, which is shared as well. People with access to

@@ -95,7 +95,7 @@ renderer ── typed IPC ──> ConnectionManager ──> adapter: websocket |
 
 ### Changed while building phase 2
 
-- **The sharing protocol is now version 5**, because phase 1 cannot read Socket.IO requests. Phase 3 raises it again.
+- **The sharing protocol is now version 6**, because each phase added a type that the one before cannot read.
 - **Params are sent once per name**, and names that Socket.IO uses itself are refused, because its clients keep params as an object.
 
 ## 4. Libraries
@@ -160,13 +160,13 @@ Each ends with typecheck, lint, all tests, trying the feature in the app, a comm
 
 ### Phase 3: MQTT
 
-- [ ] Versions 3.1.1 and 5.0 over all four address types
-- [ ] Client ID, session, keep alive and last will
-- [ ] Subscriptions that change while connected, with the granted QoS and refusals
-- [ ] Publishing with QoS and retain, showing confirmation
-- [ ] 5.0 properties and reason codes in plain words
-- [ ] Warnings for `#` and for a fixed client ID in a shared project
-- [ ] Sharing, secret search and backup for its fields
+- [x] Versions 3.1.1 and 5.0 over all four address types
+- [x] Client ID, session, keep alive and last will
+- [x] Subscriptions that change while connected, with the granted QoS and refusals
+- [x] Publishing with QoS and retain, showing confirmation
+- [x] 5.0 properties and reason codes in plain words
+- [x] Warnings for `#` and for a fixed client ID in a shared project
+- [x] Sharing, secret search and backup for its fields
 
 ### Phase 4: Integration
 

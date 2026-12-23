@@ -483,6 +483,7 @@ export const appEventSchema = z.discriminatedUnion('type', [
     type: z.literal('connection'),
     tabId: z.uuid(),
     status: connectionStatusSchema,
+    /** New ones, and some again that have changed since. */
     added: z.array(logEntrySchema),
     /** Anything older is gone. */
     firstSeq: z.number().int(),
