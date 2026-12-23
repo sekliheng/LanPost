@@ -13,13 +13,13 @@ Quit a running LanPost before testing the Windows installer: it installs over an
 
 ## On GitHub
 
-The **Installers** workflow runs when a tag such as `v1.0.0` is pushed, or by hand from the Actions page. It builds on macOS and Windows, then installs and starts the result on Apple Silicon, Intel and Windows. The installers are attached to the run for 30 days. Nothing is published.
+The **Installers** workflow runs when a tag such as `v1.0.0` is pushed, or by hand from the Actions page. It builds on macOS and Windows, then installs and starts the result on Apple Silicon, Intel and Windows. The installers are attached to the run for 30 days. For a tag, they are also put on a GitHub release, but only if all of those tests pass. Anyone who can see the repository can download them there.
 
 ## New version
 
 1. Change `version` in `package.json` with `npm version <version> --no-git-tag-version`, and commit.
 2. Tag that commit `v<version>` and push the tag.
-3. Download the installers from the run.
+3. When the workflow is done, the installers are on the **Releases** page of the repository.
 
 People who share with each other need versions with the same sharing protocol (`PROTOCOL` in `src/main/lan/protocol.ts`). If it changed, say in the release notes that everyone has to update.
 

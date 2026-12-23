@@ -1,5 +1,5 @@
-# Builds the installers, then installs and starts each one. Nothing is published:
-# the installers are attached to the run, for 30 days.
+# Builds the installers, then installs and starts each one. They are attached to the run for
+# 30 days. For a version tag, they also go on a GitHub release if every test has passed.
 name: Installers
 
 on:
@@ -80,3 +80,36 @@ jobs:
           name: installers-${{ matrix.from }}
           path: dist
       - run: npm run test:installer
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: installers-*
+          path: dist
+          merge-multiple: true
+      - name: Compare the tag with the version of the app
+        run: test "$TAG" = "v$(jq -r .version package.json)"
+      - name: Create the release
+        run: |
+          cat > notes.md <<END
+          | System | File |
+          | --- | --- |
+          | Mac with Apple Silicon | \`mac-arm64.dmg\` |
+          | Mac with Intel | \`mac-x64.dmg\` |
+          | Windows 10 or 11, 64-bit | \`win-x64.exe\` |
+
+          Unless they were signed, macOS and Windows show a warning the first time. The [user guide](https://github.com/$GH_REPO/blob/$TAG/docs/USER_GUIDE.md#install) explains what to do.
+          END
+          gh release create "$TAG" dist/*.dmg dist/*.exe --verify-tag --title "$TAG" --notes-file notes.md

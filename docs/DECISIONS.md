@@ -123,7 +123,7 @@ Newest last. Each entry says what was chosen and why.
 
 94. **Both Mac versions are built on Apple Silicon.** The database library ships ready-made files for each system, so nothing has to be compiled. CI starts the Intel one on an Intel Mac.
 95. **The Windows installer is for one user**, so it needs no administrator. Removing the app keeps the data.
-96. **Installers are attached to the CI run, not published.** Signing and notarization turn on when their variables are set. Neither has been tried, as that needs paid certificates.
+96. **A version tag puts the installers on a GitHub release**, once they have been installed and started in CI. Runs without a tag only attach them to the run. The app itself never looks for updates. Signing and notarization turn on when their variables are set. Neither has been tried, as that needs paid certificates.
 97. **On Windows, the app reads the firewall rules** through PowerShell, a few seconds after sharing is turned on, and explains what to change. It never changes them itself. If they cannot be read, only the general help is shown.
 98. **The code editor loads when it is first shown.** On an M-series Mac with 8 GB this cut the start from 0.8 to 0.6 seconds, and from 1.3 to 0.8 seconds with 5,000 requests.
 99. **The time limit of a script starts when the script does**, not while the engine loads, or slow computers would stop scripts that did nothing wrong.
