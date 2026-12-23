@@ -7,6 +7,7 @@ import { Dialogs } from './components/Dialogs.tsx';
 import { EnvironmentSidebar } from './components/EnvironmentSidebar.tsx';
 import { HistorySidebar } from './components/HistorySidebar.tsx';
 import { IconRail } from './components/IconRail.tsx';
+import { LogoMark } from './components/Logo.tsx';
 import { LanDialogs } from './components/LanDialogs.tsx';
 import { NoticeArea } from './components/Notice.tsx';
 import { ProjectSidebar } from './components/ProjectSidebar.tsx';
@@ -53,7 +54,11 @@ export function App() {
   }
   if (!isReady) {
     return (
-      <div role="status" className="flex h-full items-center justify-center text-muted">
+      <div
+        role="status"
+        className="flex h-full flex-col items-center justify-center gap-4 text-muted"
+      >
+        <LogoMark className="h-14" />
         Loading…
       </div>
     );
@@ -87,7 +92,8 @@ function Shell() {
     <div className="flex h-full flex-col">
       {/* Windows draws its own title bar. On macOS this holds the window buttons. */}
       {isMac && (
-        <header className="drag flex h-9 shrink-0 items-center justify-center border-b border-line bg-panel font-medium text-muted">
+        <header className="drag flex h-9 shrink-0 items-center justify-center gap-2 border-b border-line bg-panel font-medium text-muted">
+          <LogoMark className="h-4" />
           {APP_NAME}
         </header>
       )}

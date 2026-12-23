@@ -4,6 +4,7 @@ import { emptyConnections, emptyOutgoing } from '../realtime/request.ts';
 import { emptyRequestData, newFormRow, newRow, type RequestData } from '../requests.ts';
 import { writeBackup } from './backup.ts';
 import { readCurl, splitCommand } from './curl.ts';
+import { APP_NAME } from '../app.ts';
 import { writeHtmlDocs } from './htmlDocs.ts';
 import { toBase64 } from './postmanImport.ts';
 import { writePostman } from './postmanExport.ts';
@@ -437,6 +438,14 @@ describe('an MQTT request', () => {
     }
     expect(html).not.toMatch(/hunter/);
   });
+});
+
+it('puts the logo into the docs, so that they need no other file', () => {
+  const html = writeHtmlDocs(sample().tree);
+  const [, logo = ''] = /<div class="logo"[^>]*>(.*?)<\/div>/s.exec(html) ?? [];
+  expect(logo.match(/<svg /g)).toHaveLength(2);
+  expect(logo).not.toMatch(/href|url\(|<image/);
+  expect(html).toContain(`role="img" aria-label="${APP_NAME}"`);
 });
 
 it('reads a backup from before there were types', () => {

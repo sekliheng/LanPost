@@ -14,6 +14,7 @@ import { api, unwrap } from '../lib/api.ts';
 import { useReady } from '../stores/data.ts';
 import { notify } from '../stores/ui.ts';
 import { FileField } from './FileField.tsx';
+import { Logo } from './Logo.tsx';
 import { Button, inputStyle } from './ui.tsx';
 
 const themes = [
@@ -52,6 +53,7 @@ export function SettingsPage() {
       <ClientCertificateSection />
       <MessagesSection />
       <Section id="about" title="About">
+        <Logo className="mt-3 mb-4 h-9" />
         <dl className="grid grid-cols-[8rem_1fr] gap-y-1.5">
           <dt className="text-muted">Version</dt>
           <dd className="select-text">{info.version}</dd>

@@ -1,4 +1,6 @@
 import { APP_NAME } from '../app.ts';
+import darkLogo from '../assets/logo-dark-background.svg?raw';
+import lightLogo from '../assets/logo-light-background.svg?raw';
 import { authLabels, type Auth } from '../auth.ts';
 import { hasSecretText, looksSecret } from '../findSecrets.ts';
 import { renderMarkdown } from '../markdown.ts';
@@ -34,7 +36,7 @@ const block = (text: string) =>
   `<pre><code>${escape(text.length > MAX_BODY ? `${text.slice(0, MAX_BODY)}\n… (cut short)` : text)}</code></pre>`;
 
 /**
- * One page that needs nothing else: no script, no font, no image. Expects a tree without the
+ * One page that needs nothing else: no script, no font, no other file. Expects a tree without the
  * values of secrets.
  */
 export function writeHtmlDocs(tree: ProjectTree): string {
@@ -73,7 +75,7 @@ class DocsWriter {
 <style>${style}</style>
 </head>
 <body>
-<nav aria-label="Contents"><strong><a href="#top">${escape(name)}</a></strong><ul>${nav.join('\n')}</ul></nav>
+<nav aria-label="Contents"><strong><a href="#top">${escape(name)}</a></strong><ul>${nav.join('\n')}</ul>${logo}</nav>
 <main id="top">
 <h1>${escape(name)}</h1>
 ${this.#markdown(description)}
@@ -332,6 +334,9 @@ function examplePart({ name, status, statusText, headers, body }: TreeExample): 
   }</details>`;
 }
 
+// Written into the page, so it shows without a connection. One of the two is hidden.
+const logo = `<div class="logo" role="img" aria-label="${escape(APP_NAME)}">${lightLogo.trim()}${darkLogo.trim()}</div>`;
+
 const style = `
 :root{color-scheme:light dark;--ink:#1c2524;--muted:#5b6b69;--line:#d9e0df;--panel:#f4f7f6;--accent:#0f766e}
 @media(prefers-color-scheme:dark){:root{--ink:#e2e8e7;--muted:#93a3a0;--line:#2f3b39;--panel:#1b2322;--accent:#5eead4}body{background:#141a19}}
@@ -339,6 +344,8 @@ const style = `
 body{margin:0;display:flex;font:15px/1.55 system-ui,sans-serif;color:var(--ink)}
 nav{position:sticky;top:0;height:100vh;width:280px;flex:none;overflow:auto;padding:20px;border-right:1px solid var(--line);background:var(--panel);font-size:13px}
 nav ul{list-style:none;margin:6px 0;padding-left:12px}nav>ul{padding:0}nav li{margin:4px 0;overflow-wrap:anywhere}nav a{color:inherit;text-decoration:none}nav a:hover{text-decoration:underline}nav b{font-size:11px;color:var(--accent)}
+nav .logo{margin:28px 0 8px}.logo svg{display:block;height:20px}.logo svg+svg{display:none}
+@media(prefers-color-scheme:dark){.logo svg{display:none}.logo svg+svg{display:block}}
 main{flex:1;min-width:0;max-width:900px;padding:32px 40px 80px}
 h1,h2,h3,h4,h5,h6{line-height:1.3;margin:1.6em 0 .5em}h1{margin-top:0}h6{font-size:13px;color:var(--muted)}
 a{color:var(--accent)}

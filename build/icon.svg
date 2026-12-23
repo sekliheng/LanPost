@@ -1,10 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
-  <!-- Two machines facing each other, passing a message straight across. -->
-  <rect x="100" y="100" width="824" height="824" rx="186" fill="#0b4f4c"/>
-  <g fill="none" stroke-width="76" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M430 300 H300 V724 H430" stroke="#f2f7f5"/>
-    <path d="M594 300 H724 V724 H594" stroke="#7fd6c9"/>
-  </g>
-  <circle cx="430" cy="512" r="46" fill="#f2f7f5"/>
-  <circle cx="594" cy="512" r="46" fill="#7fd6c9"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#F2403F"/><stop offset="1" stop-color="#C5161D"/></linearGradient></defs><path d="M286 100H738A186 186 0 0 1 924 286V738A186 186 0 0 1 738 924H286A186 186 0 0 1 100 738V286A186 186 0 0 1 286 100Z" fill="url(#g)"/><path d="M512 196 L352 462 L512 404 Z M512 452 L342 514 L262 672 L512 582 Z M512 630 L472 644 L472 816 L512 816 Z" fill="#FFFFFF"/><path d="M512 196 L672 462 L512 404 Z M512 452 L682 514 L762 672 L512 582 Z M512 630 L552 644 L552 816 L512 816 Z" fill="#FFC9C6"/></svg>

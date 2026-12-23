@@ -93,9 +93,12 @@ export function Modal({
   title,
   onClose,
   size = 'small',
+  header,
   children,
 }: {
   title: string;
+  /** Above the title. */
+  header?: ReactNode;
   onClose: () => void;
   size?: keyof typeof modalSizes;
   children: ReactNode;
@@ -110,6 +113,7 @@ export function Modal({
             modalSizes[size]
           }`}
         >
+          {header}
           <Dialog.Title className="mb-3 text-sm font-semibold">{title}</Dialog.Title>
           {children}
         </Dialog.Content>

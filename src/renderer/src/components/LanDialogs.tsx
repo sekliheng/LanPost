@@ -5,6 +5,7 @@ import { api, messageOf, unwrap } from '../lib/api.ts';
 import { activeWorkspace, inOrder, useReady } from '../stores/data.ts';
 import { useUi } from '../stores/ui.ts';
 import { RoleSelect } from './RoleSelect.tsx';
+import { Logo } from './Logo.tsx';
 import { Button, Checkbox, inputStyle, Modal } from './ui.tsx';
 
 /** What the state of the network asks of the user. */
@@ -44,6 +45,7 @@ function NameDialog({ suggestion }: { suggestion: string }) {
   return (
     <Modal
       title="What should others call you?"
+      header={<Logo className="mt-1 mb-5 h-8" />}
       onClose={() => useUi.setState({ isNameSkipped: true })}
     >
       <form

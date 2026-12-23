@@ -33,6 +33,7 @@ export default {
   // For example LanPost-1.0.0-mac-arm64.dmg.
   artifactName: '${productName}-${version}-${os}-${arch}.${ext}',
   mac: {
+    icon: 'build/icon.icns',
     category: 'public.app-category.developer-tools',
     target: { target: 'dmg', arch: ['arm64', 'x64'] },
     // Without these, macOS blocks finding and reaching other computers.
@@ -45,11 +46,14 @@ export default {
     ...(hasCertificate ? {} : { identity: '-' }),
     files: [...appFiles, `!${sqlite}/prebuilds/{linux*,win32*}`],
   },
+  // Also for the installer, the uninstaller and the shortcuts.
   win: {
+    icon: 'build/icon.ico',
     target: { target: 'nsis', arch: ['x64'] },
     files: [...appFiles, `!${sqlite}/prebuilds/{darwin*,linux*,win32-arm64*}`],
   },
   linux: {
+    icon: 'build/icon.png',
     target: { target: 'AppImage', arch: ['x64'] },
     category: 'Development',
     // For the window. Other systems take it from the app itself.
