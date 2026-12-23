@@ -4,7 +4,7 @@ import {
   type ConnectionStatus,
   type LogEntry,
 } from '../../../shared/realtime/connection.ts';
-import type { Payload } from '../../../shared/realtime/request.ts';
+import { emptyOutgoing, type Outgoing } from '../../../shared/realtime/request.ts';
 import { api, unwrap } from '../lib/api.ts';
 import { useTabs } from './tabs.ts';
 
@@ -19,12 +19,12 @@ export interface ConnectionView {
 export const useConnections = create<Readonly<Record<string, ConnectionView>>>(() => ({}));
 
 /** What is typed in the composer of each tab. */
-export const useComposers = create<Readonly<Record<string, Payload>>>(() => ({}));
+export const useComposers = create<Readonly<Record<string, Outgoing>>>(() => ({}));
 
-export const emptyPayload: Payload = { format: 'json', text: '' };
-export const composed = (tabId: string): Payload => useComposers.getState()[tabId] ?? emptyPayload;
-export const compose = (tabId: string, payload: Payload) =>
-  useComposers.setState({ [tabId]: payload });
+export const composed = (tabId: string, type: Outgoing['type']): Outgoing =>
+  useComposers.getState()[tabId] ?? emptyOutgoing[type];
+export const compose = (tabId: string, message: Outgoing) =>
+  useComposers.setState({ [tabId]: message });
 
 export const isOpen = (tabId: string): boolean => {
   const status = useConnections.getState()[tabId]?.status;

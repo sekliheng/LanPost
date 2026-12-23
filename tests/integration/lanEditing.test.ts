@@ -351,7 +351,8 @@ describe('a WebSocket request', () => {
     await update(b, id, { messages, connection });
     const now = requestOf(a, id);
     expect(now).toMatchObject({ connection, messages: [{ name: 'Hello!' }, { name: 'Frame!' }] });
-    const payload = now?.messages[1]?.payload;
+    const second = now?.messages[1];
+    const payload = second?.type === 'websocket' ? second.payload : undefined;
     expect(payload?.format === 'file' && payload.file?.fileId).toBe(file.fileId);
     expect(sent.mock.calls.map(([data]) => String(data)).join('\n')).not.toContain('PLANTED');
   });
@@ -381,6 +382,89 @@ describe('a WebSocket request', () => {
     await expect(a.lan.edit(edit({ messages: live.messages }))).rejects.toMatchObject({
       code: 'conflict',
     });
+  });
+});
+
+describe('a Socket.IO request', () => {
+  const live = (secretId: string | null) =>
+    ({
+      ...emptyRequest('socketio'),
+      url: 'http://localhost:3000',
+      connection: {
+        ...emptyConnections.socketio,
+        namespace: '/chat',
+        authPayload: { text: '{"token": "", "room": "{{room}}"}', secretId },
+      },
+      listeners: [{ type: 'socketio', id: randomUUID(), event: 'news', enabled: true }],
+      messages: [
+        {
+          ...{ type: 'socketio', id: randomUUID(), name: 'Join', event: 'join' },
+          args: [
+            { format: 'text', text: 'lobby' },
+            {
+              format: 'file',
+              file: { fileId: randomUUID(), fileName: '/Users/ann/PLANTED/a.bin' },
+            },
+          ],
+          ack: { enabled: true, timeoutSeconds: 3 },
+        },
+      ],
+    }) satisfies RequestContent;
+  const payloadOf = (user: User, id: string) => {
+    const connection = requestOf(user, id)?.connection;
+    if (connection?.type !== 'socketio') throw new Error('Wrong type');
+    return connection.authPayload;
+  };
+
+  it('is shared without the typed values of its auth payload, which each person has', async () => {
+    const sent = vi.spyOn(WebSocket.prototype, 'send');
+    const { a, b, project } = await shared();
+    const secretId = randomUUID();
+    await a.services.localValues.setSecret(secretId, AUTH_FIELD, '{"token": "PLANTED-ann"}');
+    const content = live(secretId);
+    const { id } = addRequest(a, project.id, 'Chat', content);
+    const received = await until(() => requestOf(b, id));
+    expect(received).toMatchObject({
+      connection: {
+        namespace: '/chat',
+        authPayload: { text: content.connection.authPayload.text },
+      },
+      listeners: content.listeners,
+      messages: [{ event: 'join', ack: { timeoutSeconds: 3 } }],
+    });
+    expect(JSON.stringify(received?.messages)).toContain('"fileName":"a.bin"');
+
+    // Bob fills in his own, which changes nothing for Ann.
+    const { localValues } = b.services;
+    const own = payloadOf(b, id).secretId ?? '';
+    expect(await localValues.getSecret(own, AUTH_FIELD)).toBeUndefined();
+    await localValues.setSecret(own, AUTH_FIELD, '{"token": "PLANTED-bob"}');
+    await update(b, id, { listeners: [] });
+    expect(requestOf(a, id)?.listeners).toEqual([]);
+    expect(payloadOf(a, id).secretId).toBe(secretId);
+    expect(await a.services.localValues.getSecret(secretId, AUTH_FIELD)).toContain('ann');
+    expect(await localValues.getSecret(payloadOf(b, id).secretId ?? '', AUTH_FIELD)).toContain(
+      'bob',
+    );
+
+    // A new payload of Bob keeps its values with him.
+    const typed = randomUUID();
+    await localValues.setSecret(typed, AUTH_FIELD, '{"key": "PLANTED-new"}');
+    const authPayload = { text: '{"key": ""}', secretId: typed };
+    await update(b, id, { connection: { ...content.connection, authPayload } });
+    expect(payloadOf(a, id).text).toBe('{"key": ""}');
+    expect(await localValues.getSecret(payloadOf(b, id).secretId ?? '', AUTH_FIELD)).toContain(
+      'PLANTED-new',
+    );
+    expect(sent.mock.calls.map(([data]) => String(data)).join('\n')).not.toContain('PLANTED');
+  });
+
+  it('cannot be changed by a viewer', async () => {
+    const { a, b, project } = await shared('viewer');
+    const { id } = addRequest(a, project.id, 'Chat', live(null));
+    await until(() => requestOf(b, id));
+    await expect(update(b, id, { listeners: [], messages: [] })).rejects.toThrow();
+    expect(requestOf(a, id)).toMatchObject({ listeners: [{ event: 'news' }], revision: 1 });
   });
 });
 

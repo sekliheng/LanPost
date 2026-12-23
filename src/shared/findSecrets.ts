@@ -1,3 +1,4 @@
+import { payloadsOf } from './realtime/request.ts';
 import type { HeaderList } from './records.ts';
 import type { RequestContent, RequestData, Row } from './requests.ts';
 import { variablePattern } from './variables.ts';
@@ -102,8 +103,9 @@ export function findInRequest(request: RequestData): SecretPlace[] {
     case 'none':
     case 'binary':
   }
-  for (const { name, payload } of request.messages) {
-    if (payload.format !== 'file' && hasSecretText(payload.text)) places.push(`Message “${name}”`);
+  for (const message of request.messages) {
+    const isFound = payloadsOf(message).some((p) => p.format !== 'file' && hasSecretText(p.text));
+    if (isFound) places.push(`Message “${message.name}”`);
   }
   return places;
 }

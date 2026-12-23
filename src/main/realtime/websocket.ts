@@ -73,8 +73,10 @@ export async function openWebSocket(input: LinkInput): Promise<Link> {
   return {
     details: `${answer.statusCode} ${answer.statusMessage}\n${writeHeaders(answered)}`,
     info: ws.protocol === '' ? [] : [['Subprotocol', ws.protocol]],
-    send: ({ data, isBinary }) =>
+    send: (message) =>
       new Promise((resolve, reject) => {
+        if (message.type !== 'websocket') throw new Error('This is not a WebSocket message.');
+        const { data, isBinary } = message;
         ws.send(data, { binary: isBinary }, (error) => (error ? reject(error) : resolve()));
       }),
     close: ({ code = 1000, reason = '' }: CloseWith) => {

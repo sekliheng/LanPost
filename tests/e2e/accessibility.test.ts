@@ -1,6 +1,7 @@
 import type { AddressInfo } from 'node:net';
 import { AxeBuilder } from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
+import { createSocketIOServer } from '../servers/socketio.ts';
 import { createWebSocketServer } from '../servers/websocket.ts';
 import { chooseFromMenu, enterName, expect, modifier, test } from './launch.ts';
 import { createProject, openNetwork, row, saveRequest, turnOn, url } from './two.ts';
@@ -91,6 +92,28 @@ for (const theme of ['light', 'dark'] as const) {
     await expect(messages.getByRole('alert')).toBeVisible();
     await look('refused');
     server.close();
+
+    const io = createSocketIOServer('v4');
+    await new Promise<void>((resolve) => io.server.listen(0, '127.0.0.1', resolve));
+    await row(page, 'Shop').click({ button: 'right' });
+    await chooseFromMenu(page, 'New Socket.IO request');
+    // The tab before it has a URL field as well.
+    await expect(page.getByPlaceholder(/http:/)).toBeVisible();
+    await url(page).fill(`http://127.0.0.1:${(io.server.address() as AddressInfo).port}`);
+    await button('Connect').click();
+    await expect(messages).toContainText('news');
+    await button('Add an argument').click();
+    await look('Socket.IO');
+    await page.getByRole('tab', { name: 'Events', exact: true }).click();
+    await button('Add an event').click();
+    await look('Socket.IO events');
+    await page.getByRole('tab', { name: 'Auth', exact: true }).click();
+    await look('Socket.IO auth');
+    await page.getByRole('tab', { name: 'Settings', exact: true }).click();
+    await look('Socket.IO settings');
+    await button('Disconnect').click();
+    await expect(button('Connect')).toBeVisible();
+    io.io.close();
 
     await row(page, 'Shop').click({ button: 'right' });
     await look('menu');

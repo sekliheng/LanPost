@@ -3,15 +3,8 @@ import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { createWebSocketServer } from '../servers/websocket.ts';
-import {
-  answerDialogs,
-  chooseFromMenu,
-  enterName,
-  expect,
-  modifier,
-  sidebar,
-  test as base,
-} from './launch.ts';
+import { answerDialogs, enterName, expect, modifier, sidebar, test as base } from './launch.ts';
+import { button, connect, log, openRequest, rows, url, write } from './realtime.ts';
 
 /* eslint-disable no-empty-pattern -- Playwright requires this form. */
 const test = base.extend<{ socketUrl: string }>({
@@ -25,39 +18,7 @@ const test = base.extend<{ socketUrl: string }>({
 });
 /* eslint-enable no-empty-pattern */
 
-const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
-const url = (page: Page) => page.getByRole('combobox', { name: 'URL' });
-const log = (page: Page) => page.getByRole('region', { name: 'Messages', exact: true });
-const rows = (page: Page) => log(page).getByRole('listitem');
-
-async function openWebSocket(page: Page, address: string): Promise<void> {
-  const isEmpty = (await page.getByRole('tab').count()) === 0;
-  if (isEmpty) await button(page, 'New WebSocket request').click();
-  else {
-    await button(page, 'New request').click();
-    await chooseFromMenu(page, 'WebSocket');
-  }
-  // The tab before it has a URL field as well.
-  await expect(button(page, 'Connect')).toBeVisible();
-  await url(page).fill(address);
-}
-
-async function connect(page: Page): Promise<void> {
-  await button(page, 'Connect').click();
-  // The whole log is compared, so that a failure shows why.
-  await expect(log(page)).toContainText('Connectedfor');
-}
-
-async function write(page: Page, text: string): Promise<void> {
-  await page.locator('#request .monaco-editor').click();
-  await page.keyboard.press(`${modifier}+a`);
-  await page.keyboard.insertText(text);
-  // The editor adds closing brackets and quotes itself.
-  await page.keyboard.press(
-    process.platform === 'darwin' ? 'Shift+Meta+ArrowDown' : 'Shift+Control+End',
-  );
-  await page.keyboard.press('Delete');
-}
+const openWebSocket = (page: Page, address: string) => openRequest(page, 'WebSocket', address);
 
 test('connects, sends, saves messages and keeps them after a restart', async ({
   launch,

@@ -2,7 +2,15 @@ import { APP_NAME } from '../app.ts';
 import { authLabels, type Auth } from '../auth.ts';
 import { hasSecretText, looksSecret } from '../findSecrets.ts';
 import { renderMarkdown } from '../markdown.ts';
-import { formatLabels, type Connection, type SavedMessage } from '../realtime/request.ts';
+import {
+  formatLabels,
+  socketioVersionLabels,
+  transportLabels,
+  type Connection,
+  type Listener,
+  type Payload,
+  type SavedMessage,
+} from '../realtime/request.ts';
 import { badgeOf, type RequestData } from '../requests.ts';
 import { writeCode } from './code.ts';
 import { plainRequest } from './plainRequest.ts';
@@ -113,7 +121,7 @@ ${sections}
 
   #request({ id, name, content, examples }: TreeRequest, auth: Auth, tag: string): string {
     const { url, description, params, pathVariables, headers, body } = content;
-    const { connection, messages } = content;
+    const { connection, listeners, messages } = content;
     const parts = [
       `<${tag}>${escape(name)}</${tag}>`,
       `<p class="address"><b>${escape(badgeOf(content))}</b> ${code(url)}</p>`,
@@ -127,7 +135,9 @@ ${sections}
       rowTable('Query params', params),
       rowTable('Headers', headers),
       bodyPart(body),
-      ...(connection.type === 'http' ? [codePart(content, auth)] : [connectionPart(connection)]),
+      ...(connection.type === 'http'
+        ? [codePart(content, auth)]
+        : [connectionPart(connection), listenersPart(listeners)]),
       ...messages.map(messagePart),
       ...examples.map(examplePart),
     ];
@@ -207,18 +217,52 @@ function bodyPart(body: RequestData['body']): string {
 }
 
 function connectionPart(connection: Exclude<Connection, { type: 'http' }>): string {
-  const names = connection.subprotocols.trim();
-  return names === '' ? '' : `<p>Subprotocols: ${code(names)}</p>`;
+  if (connection.type === 'websocket') {
+    const names = connection.subprotocols.trim();
+    return names === '' ? '' : `<p>Subprotocols: ${code(names)}</p>`;
+  }
+  const { version, namespace, path, transports, authPayload } = connection;
+  const payload = version === 'v2' ? '' : authPayload.text.trim();
+  return [
+    `<p>Socket.IO client: ${escape(socketioVersionLabels[version])}</p>`,
+    namespace.trim() === '' ? '' : `<p>Namespace: ${code(namespace)}</p>`,
+    `<p>Handshake path: ${code(path)}</p>`,
+    `<p>Transports: ${escape(transportLabels[transports])}</p>`,
+    payload === '' ? '' : `<h6>Auth payload, without its values</h6>${block(payload)}`,
+  ].join('');
 }
 
-const messagePart = ({ name, payload }: SavedMessage): string => {
-  const title = `<h6>Message: ${escape(name)} (${escape(formatLabels[payload.format])})</h6>`;
+const listenersPart = (listeners: readonly Listener[]): string =>
+  table(
+    'Events from the server',
+    ['Name'],
+    listeners.filter(({ event }) => event.trim() !== '').map(({ event }) => [code(event)]),
+  );
+
+function messagePart(message: SavedMessage): string {
+  const title = (rest: string) => `<h6>Message: ${escape(message.name)}${rest}</h6>`;
+  if (message.type === 'websocket') {
+    const { payload } = message;
+    return title(` (${escape(formatLabels[payload.format])})`) + payloadPart(payload);
+  }
+  const { event, args, ack } = message;
+  return [
+    title(''),
+    `<p>Event: ${code(event)}${ack.enabled ? ', with an acknowledgement' : ''}</p>`,
+    ...args.map(
+      (payload, i) =>
+        `<p>Argument ${i + 1} (${escape(formatLabels[payload.format])})</p>${payloadPart(payload)}`,
+    ),
+  ].join('');
+}
+
+function payloadPart(payload: Payload): string {
   if (payload.format === 'file') {
-    return `${title}<p>The contents of a file${payload.file ? `, such as ${code(payload.file.fileName)}` : ''}</p>`;
+    return `<p>The contents of a file${payload.file ? `, such as ${code(payload.file.fileName)}` : ''}</p>`;
   }
   const isSecret = hasSecretText(payload.text);
-  return title + (isSecret ? '<p>It holds a secret, so it is not shown.</p>' : block(payload.text));
-};
+  return isSecret ? '<p>It holds a secret, so it is not shown.</p>' : block(payload.text);
+}
 
 function codePart(content: RequestData, auth: Auth): string {
   try {

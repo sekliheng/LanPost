@@ -196,7 +196,7 @@ export class SharedProjects {
       .prepare(
         `SELECT auth FROM projects WHERE id = @rootId
          UNION ALL SELECT auth FROM folders WHERE project_id = @rootId
-         UNION ALL SELECT auth || body || messages FROM requests WHERE project_id = @rootId
+         UNION ALL SELECT auth || body || connection || messages FROM requests WHERE project_id = @rootId
          UNION ALL SELECT e.request FROM examples e JOIN requests r ON r.id = e.request_id
            WHERE r.project_id = @rootId`,
       )

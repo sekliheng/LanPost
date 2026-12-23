@@ -1,4 +1,5 @@
 import type { Auth, SecretText } from '../auth.ts';
+import { mapPayloads, type Connection } from '../realtime/request.ts';
 import type { Body, FileRef, RequestData } from '../requests.ts';
 import { fileNameOf } from './tree.ts';
 
@@ -25,6 +26,11 @@ export function safeAuth(auth: Auth, change: ChangeId): Auth {
   }
 }
 
+const safeConnection = (connection: Connection, change: ChangeId): Connection =>
+  connection.type === 'socketio'
+    ? { ...connection, authPayload: secretOf(connection.authPayload, change) }
+    : connection;
+
 /** The same request, with other IDs for its secrets and files, and no path in a file name. */
 export function safeContent(content: RequestData, change: ChangeId): RequestData {
   const file = (ref: FileRef | null): FileRef | null =>
@@ -34,11 +40,10 @@ export function safeContent(content: RequestData, change: ChangeId): RequestData
     if (source.type !== 'form-data') return source;
     return { ...source, rows: source.rows.map((row) => ({ ...row, file: file(row.file) })) };
   };
-  const messages = content.messages.map((message) => {
-    const { payload } = message;
-    if (payload.format !== 'file') return message;
-    return { ...message, payload: { ...payload, file: file(payload.file) } };
-  });
+  const messages = content.messages.map((message) =>
+    mapPayloads(message, (p) => (p.format === 'file' ? { ...p, file: file(p.file) } : p)),
+  );
+  const connection = safeConnection(content.connection, change);
   const auth = safeAuth(content.auth, change);
-  return { ...content, auth, body: body(content.body), messages };
+  return { ...content, auth, body: body(content.body), connection, messages };
 }

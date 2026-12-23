@@ -137,7 +137,7 @@ export class UrlError extends Error {
 export function resolveUrl(
   typed: string,
   pathVariables: readonly PathVariable[],
-  kind: 'http' | 'ws' = 'http',
+  kind: 'http' | 'ws' | 'socketio' = 'http',
 ): URL {
   const trimmed = typed.trim();
   if (trimmed === '') {
@@ -158,7 +158,16 @@ export function resolveUrl(
 
   let address = base.slice(0, start) + path + (query === undefined ? '' : `?${query}`);
   const scheme = /^([a-z][a-z0-9+.-]*):\/\//i.exec(address)?.[1]?.toLowerCase();
-  if (scheme === undefined) address = `${kind}://${address}`;
+  if (kind === 'socketio') {
+    // Its handshake is HTTP, but some people know the address of their server as ws://.
+    if (scheme === undefined) address = `http://${address}`;
+    else if (/^wss?$/.test(scheme)) address = address.replace(/^ws/i, 'http');
+    else if (!/^https?$/.test(scheme)) {
+      throw new UrlError(
+        `The URL starts with “${scheme}://”. Only http://, https://, ws:// and wss:// work here.`,
+      );
+    }
+  } else if (scheme === undefined) address = `${kind}://${address}`;
   // A variable with the server's address is often shared with HTTP requests.
   else if (kind === 'ws' && /^https?$/.test(scheme)) address = address.replace(/^http/i, 'ws');
   else if (scheme !== kind && scheme !== `${kind}s`) {

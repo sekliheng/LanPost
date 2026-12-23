@@ -94,7 +94,7 @@ it('opens data from version 0.1.0 without losing anything', () => {
   expect(all.folders).toMatchObject([{ name: 'Orders' }]);
   expect(all.documents).toMatchObject([{ name: 'Read me' }]);
   expect(all.examples).toMatchObject([{ name: 'Created', status: 201 }]);
-  const http = { connection: { type: 'http' }, messages: [] };
+  const http = { connection: { type: 'http' }, messages: [], listeners: [] };
   const [request] = all.requests;
   expect(request).toMatchObject({
     ...{ name: 'Create order', method: 'POST', url: '{{base}}/orders/:id?page=1', ...http },

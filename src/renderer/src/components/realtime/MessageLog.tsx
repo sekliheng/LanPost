@@ -29,6 +29,7 @@ import { api, messageOf, unwrap } from '../../lib/api.ts';
 import { useSize } from '../../lib/useSize.ts';
 import { useTabMemory } from '../../lib/useTabMemory.ts';
 import { useConnections, type ConnectionView } from '../../stores/connections.ts';
+import { notify } from '../../stores/ui.ts';
 import { CodeEditor } from '../CodeEditor.tsx';
 import { Button, inputStyle } from '../ui.tsx';
 import { PhaseDot } from './ConnectionBar.tsx';
@@ -48,7 +49,7 @@ const filters: [LogKind | 'all', string][] = [
   ['all', 'All'],
   ['sent', 'Sent'],
   ['received', 'Received'],
-  ['system', 'Events'],
+  ['system', 'System'],
 ];
 
 const clock = new Intl.DateTimeFormat(undefined, {
@@ -112,16 +113,21 @@ function Log({ tabId, view }: { tabId: string; view: ConnectionView }) {
     `${tabId}:paused`,
     undefined,
   );
+  const [event, setEvent] = useTabMemory(`${tabId}:event`, '');
   const found = useSearch(tabId, search.trim());
   const { entries, dropped } = paused ?? view;
+  const names = useMemo(() => eventNames(entries, event), [entries, event]);
   const rows = useMemo(
     () =>
-      filter === 'all' && !found
+      filter === 'all' && !found && event === ''
         ? entries
         : entries.filter(
-            ({ kind, seq }) => (filter === 'all' || kind === filter) && (!found || found.has(seq)),
+            (entry) =>
+              (filter === 'all' || entry.kind === filter) &&
+              (event === '' || entry.event === event) &&
+              (!found || found.has(entry.seq)),
           ),
-    [entries, filter, found],
+    [entries, filter, event, found],
   );
   const lastShown = paused?.entries.at(-1)?.seq ?? 0;
   const waiting = paused ? view.entries.filter(({ seq }) => seq > lastShown).length : 0;
@@ -150,6 +156,21 @@ function Log({ tabId, view }: { tabId: string; view: ConnectionView }) {
             </Button>
           ))}
         </div>
+        {names.length > 0 && (
+          <select
+            aria-label="Event to show"
+            value={event}
+            onChange={({ target }) => setEvent(target.value)}
+            className={`${inputStyle} h-6 max-w-40 px-1 text-xs`}
+          >
+            <option value="">Any event</option>
+            {names.map((name) => (
+              <option key={name} value={name}>
+                {name}
+              </option>
+            ))}
+          </select>
+        )}
         <div className="ml-auto flex items-center gap-1">
           <Button
             variant="quiet"
@@ -193,10 +214,22 @@ function Log({ tabId, view }: { tabId: string; view: ConnectionView }) {
           {entries.length === 0 ? 'No messages yet.' : 'No message matches.'}
         </p>
       ) : (
-        <Rows tabId={tabId} rows={rows} />
+        <Rows tabId={tabId} rows={rows} entries={entries} />
       )}
     </section>
   );
+}
+
+const MAX_NAMES = 200;
+
+/** The events that are in the log, for the filter. The chosen one stays, also after clearing. */
+function eventNames(entries: readonly LogEntry[], chosen: string): string[] {
+  const names = new Set(chosen === '' ? [] : [chosen]);
+  for (const { event } of entries) {
+    if (event !== null) names.add(event);
+    if (names.size >= MAX_NAMES) break;
+  }
+  return [...names].sort((a, b) => a.localeCompare(b));
 }
 
 function useNow(isRunning: boolean): number {
@@ -248,6 +281,9 @@ function StatusLine({ status }: { status: ConnectionStatus }) {
           <AlertCircle size={14} className="mt-px shrink-0 text-danger" />
           <div className="min-w-0">
             <p className="text-[13px] break-words">{failure.title}</p>
+            {failure.detail && (
+              <p className="line-clamp-3 font-mono break-words">{failure.detail}</p>
+            )}
             {failure.hints.map((hint) => (
               <p key={hint} className="break-words text-muted">
                 {hint}
@@ -272,7 +308,16 @@ function indexOfSeq(rows: readonly LogEntry[], seq: number): number {
 }
 
 /** Draws only the rows in view, because there can be a hundred thousand. */
-function Rows({ tabId, rows }: { tabId: string; rows: readonly LogEntry[] }) {
+function Rows({
+  tabId,
+  rows,
+  entries,
+}: {
+  tabId: string;
+  /** Those that match the filters. */
+  rows: readonly LogEntry[];
+  entries: readonly LogEntry[];
+}) {
   const [sizeRef, { height }] = useSize();
   const list = useRef<HTMLDivElement>(null);
   const [top, setTop] = useState(0);
@@ -324,6 +369,16 @@ function Rows({ tabId, rows }: { tabId: string; rows: readonly LogEntry[] }) {
     );
   };
 
+  const goTo = (seq: number) => {
+    const index = indexOfSeq(rows, seq);
+    if (rows[index]?.seq !== seq) {
+      notify({ tone: 'info', message: 'That message is hidden by the filters.' });
+      return;
+    }
+    setOpenSeq(seq);
+    focusRow(index);
+  };
+
   const visible = rows.slice(first, last);
   const tabStop = visible.some(({ seq }) => seq === current)
     ? current
@@ -352,13 +407,13 @@ function Rows({ tabId, rows }: { tabId: string; rows: readonly LogEntry[] }) {
           const seq = (event.target as HTMLElement).dataset['seq'];
           if (seq === undefined) return;
           const index = indexOfSeq(rows, Number(seq));
-          const goTo: Record<string, number> = {
+          const targets: Record<string, number> = {
             ArrowUp: index - 1,
             ArrowDown: index + 1,
             Home: 0,
             End: rows.length - 1,
           };
-          const next = goTo[event.key];
+          const next = targets[event.key];
           if (next === undefined) return;
           event.preventDefault();
           focusRow(next);
@@ -378,7 +433,9 @@ function Rows({ tabId, rows }: { tabId: string; rows: readonly LogEntry[] }) {
                   setOpenSeq(entry.seq === openSeq ? undefined : entry.seq);
                 }}
               />
-              {entry.seq === openSeq && <Detail tabId={tabId} entry={entry} />}
+              {entry.seq === openSeq && (
+                <Detail tabId={tabId} entry={entry} links={linksOf(entry, entries)} onGoTo={goTo} />
+              )}
             </li>
           ))}
         </ol>
@@ -395,11 +452,23 @@ function Rows({ tabId, rows }: { tabId: string; rows: readonly LogEntry[] }) {
   );
 }
 
+interface MessageLink {
+  label: string;
+  seq: number;
+}
+
+/** From a message to its acknowledgement, and back. */
+function linksOf({ seq, replyTo }: LogEntry, entries: readonly LogEntry[]): MessageLink[] {
+  if (replyTo !== null) return [{ label: 'Show the message', seq: replyTo }];
+  const answer = entries.find((entry) => entry.replyTo === seq && entry.kind === 'received');
+  return answer ? [{ label: 'Show the acknowledgement', seq: answer.seq }] : [];
+}
+
 const icons = { sent: ArrowUp, received: ArrowDown, system: Info };
 const iconColors = { sent: 'text-post', received: 'text-get', system: 'text-muted' };
 
 function Row({
-  entry: { seq, at, kind, preview, size, isError, isBinary },
+  entry: { seq, at, kind, preview, size, isError, isBinary, event, tags },
   isOpen,
   isTabStop,
   onToggle,
@@ -425,11 +494,19 @@ function Row({
       <Arrow size={12} className="shrink-0 text-muted" />
       <Icon size={13} className={`shrink-0 ${isError ? 'text-danger' : iconColors[kind]}`} />
       <span className="sr-only">{isError ? 'Error' : kindLabels[kind]}</span>
+      {event !== null && (
+        <span className="max-w-[35%] shrink-0 truncate font-mono font-semibold">{event}</span>
+      )}
       <span
         className={`min-w-0 flex-1 truncate ${isSystem ? '' : 'font-mono'} ${isError ? 'text-danger' : ''}`}
       >
-        {preview || <span className="text-muted">(empty)</span>}
+        {preview || <span className="text-muted">{event === null ? '(empty)' : '(no data)'}</span>}
       </span>
+      {tags.map((tag) => (
+        <span key={tag} className="shrink-0 text-muted">
+          {tag}
+        </span>
+      ))}
       {isBinary && <span className="shrink-0 text-muted">binary</span>}
       {!isSystem && <span className="shrink-0 text-muted">{formatBytes(size)}</span>}
       <time dateTime={new Date(at).toISOString()} className="shrink-0 text-muted tabular-nums">
@@ -447,7 +524,17 @@ const modeLabels: Record<Mode, string> = {
   base64: 'Base64',
 };
 
-function Detail({ tabId, entry }: { tabId: string; entry: LogEntry }) {
+function Detail({
+  tabId,
+  entry,
+  links,
+  onGoTo,
+}: {
+  tabId: string;
+  entry: LogEntry;
+  links: readonly MessageLink[];
+  onGoTo: (seq: number) => void;
+}) {
   const { seq, kind, isBinary, size, preview } = entry;
   const [detail, setDetail] = useState<MessageDetail>();
   const [error, setError] = useState<string>();
@@ -502,6 +589,16 @@ function Detail({ tabId, entry }: { tabId: string; entry: LogEntry }) {
           </span>
         )}
         <div className="ml-auto flex gap-1">
+          {links.map(({ label, seq }) => (
+            <Button
+              key={label}
+              variant="quiet"
+              className="h-6 px-2 text-xs"
+              onClick={() => onGoTo(seq)}
+            >
+              {label}
+            </Button>
+          ))}
           <Button
             variant="quiet"
             className="h-6 px-2 text-xs"

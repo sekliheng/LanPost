@@ -1,98 +1,18 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import net from 'node:net';
 import { join } from 'node:path';
-import { describe, expect, it, onTestFinished } from 'vitest';
-import { BodyStore } from '../../src/main/http/bodyStore.ts';
-import { createNetwork } from '../../src/main/http/network.ts';
-import { OAuthService } from '../../src/main/http/oauth.ts';
-import { ConnectionManager } from '../../src/main/realtime/manager.ts';
-import { createServices } from '../../src/main/services/index.ts';
-import type { AppEvent } from '../../src/shared/ipc.ts';
-import type { ConnectionStatus, LogEntry, Phase } from '../../src/shared/realtime/connection.ts';
-import {
-  emptyConnections,
-  type ConnectionOf,
-  type Payload,
-} from '../../src/shared/realtime/request.ts';
-import { emptyRequest, newRow, type RequestContent } from '../../src/shared/requests.ts';
+import { describe, expect, it } from 'vitest';
+import { emptyRequest, newRow } from '../../src/shared/requests.ts';
+import { setUpConnections, until } from './connectionHelpers.ts';
 import { createWebSocketServer, TEST_TOKEN } from '../servers/websocket.ts';
-import { fakeEncryptor, temporaryDatabase, temporaryFolder } from './helpers.ts';
+import { temporaryFolder } from './helpers.ts';
 import { listen, makeCertificate, startProxy } from './httpServers.ts';
-
-type ConnectionEvent = Extract<AppEvent, { type: 'connection' }>;
-
-const until = async (isDone: () => unknown, ms = 5_000) => {
-  const end = Date.now() + ms;
-  while (!isDone()) {
-    if (Date.now() > end) throw new Error('This did not happen in time.');
-    await new Promise((resolve) => setTimeout(resolve, 5));
-  }
-};
-
-async function setUp() {
-  const services = createServices(temporaryDatabase(), fakeEncryptor);
-  const network = createNetwork(
-    services.settings,
-    services.localValues,
-    () => Promise.resolve('DIRECT'),
-    'Test/1',
-  );
-  const oauth = new OAuthService({
-    ...{ services, network, openBrowser: () => Promise.resolve() },
-    bodies: new BodyStore(join(temporaryFolder(), 'bodies')),
-  });
-  const manager = new ConnectionManager(
-    { services, network, oauth },
-    { batchMs: 5, retryMs: [20, 40], stableMs: 500 },
-  );
-  onTestFinished(() => manager.stopAll());
-  const tabId = crypto.randomUUID();
-  const events: ConnectionEvent[] = [];
-  const phases: Phase[] = [];
-  const log: LogEntry[] = [];
-  let status: ConnectionStatus | undefined;
-  services.events.subscribe((event) => {
-    if (event.type !== 'connection') return;
-    events.push(event);
-    log.push(...event.added);
-    status = event.status;
-    if (phases.at(-1) !== event.status.phase) phases.push(event.status.phase);
-  });
-  const workspaceId = services.workspaces.list()[0]?.id ?? '';
-  const project = services.library.createProject(workspaceId, 'Live', services.localActor);
-  const place = { workspaceId, requestId: null, projectId: project.id };
-  const open = (
-    url: string,
-    changes: Partial<RequestContent> = {},
-    options: Partial<ConnectionOf<'websocket'>> = {},
-  ) => {
-    const connection = { ...emptyConnections.websocket, ...options };
-    const base = emptyRequest('websocket');
-    const settings = { ...base.settings, timeoutMs: 3_000 };
-    manager.open({ tabId, ...place, request: { ...base, settings, url, ...changes, connection } });
-  };
-  const reach = (phase: Phase) => until(() => status?.phase === phase);
-  const connect = async (...input: Parameters<typeof open>) => {
-    open(...input);
-    await until(() => status && !['connecting', 'disconnected'].includes(status.phase));
-    if (status?.phase !== 'connected') throw new Error(JSON.stringify(status));
-  };
-  const send = (payload: Payload) => manager.send(tabId, { type: 'websocket', payload });
-  const text = (seq: number) => Buffer.from(manager.message(tabId, seq).data).toString();
-  const received = () => log.filter((entry) => entry.kind === 'received');
-  return {
-    ...{ services, manager, tabId, events, phases, log, project, workspaceId },
-    ...{ open, reach, connect, send, text, received },
-    status: () => status,
-    history: () => services.history.list(workspaceId, ''),
-  };
-}
 
 const startServer = async () => `ws://127.0.0.1:${await listen(createWebSocketServer())}`;
 
 describe('messages', () => {
   it('go both ways, as text and as binary data', async () => {
-    const app = await setUp();
+    const app = await setUpConnections();
     await app.connect(`${await startServer()}/echo`);
     await app.send({ format: 'text', text: 'héllo' });
     await app.send({ format: 'json', text: '{"a": 1}' });
@@ -108,7 +28,7 @@ describe('messages', () => {
   });
 
   it('can be the contents of a file', async () => {
-    const app = await setUp();
+    const app = await setUpConnections();
     const path = join(temporaryFolder(), 'data.bin');
     writeFileSync(path, Buffer.from([1, 2, 3]));
     const file = { fileId: crypto.randomUUID(), fileName: 'data.bin' };
@@ -121,7 +41,7 @@ describe('messages', () => {
   });
 
   it('are refused if they do not fit their format', async () => {
-    const app = await setUp();
+    const app = await setUpConnections();
     await app.connect(`${await startServer()}/echo`);
     await expect(app.send({ format: 'json', text: '{a}' })).rejects.toThrow('not valid JSON');
     await expect(app.send({ format: 'hex', text: 'abc' })).rejects.toThrow('not valid hex');
@@ -130,7 +50,7 @@ describe('messages', () => {
   });
 
   it('use variables with the value they have when sending, and hide secrets in the log', async () => {
-    const app = await setUp();
+    const app = await setUpConnections();
     const { variables, localActor } = app.services;
     const owner = { projectId: app.project.id, environmentId: null };
     const add = (key: string, value: string, isSecret: boolean) =>
@@ -153,7 +73,7 @@ describe('messages', () => {
   });
 
   it('cannot be sent without a connection', async () => {
-    const app = await setUp();
+    const app = await setUpConnections();
     await expect((async () => app.send({ format: 'text', text: 'x' }))()).rejects.toThrow(
       'Connect first',
     );
@@ -162,7 +82,7 @@ describe('messages', () => {
 
 describe('the handshake', () => {
   it('sends headers, params, auth and subprotocols, and shows the answer', async () => {
-    const app = await setUp();
+    const app = await setUpConnections();
     await app
       .connect(
         `${await startServer()}/headers?room=1`,
@@ -202,7 +122,7 @@ describe('the handshake', () => {
   });
 
   it('keeps cookies for the next one', async () => {
-    const app = await setUp();
+    const app = await setUpConnections();
     const url = await startServer();
     await app.connect(`${url}/echo`);
     app.manager.close(app.tabId, {});
@@ -213,7 +133,7 @@ describe('the handshake', () => {
   });
 
   it('that is refused shows the status and body, and is not tried again', async () => {
-    const app = await setUp();
+    const app = await setUpConnections();
     app.open(`${await startServer()}/private`, {}, { retry: { enabled: true, maxAttempts: 5 } });
     await app.reach('error');
     expect(app.status()?.failure).toMatchObject({
@@ -229,7 +149,7 @@ describe('the handshake', () => {
   });
 
   it('works with a token, and explains other problems', async () => {
-    const app = await setUp();
+    const app = await setUpConnections();
     const url = await startServer();
     await app.connect(`${url}/private`, {
       auth: { type: 'bearer', token: { text: TEST_TOKEN, secretId: null } },
@@ -254,7 +174,7 @@ describe('the handshake', () => {
   });
 
   it('stops after the timeout, or when it is cancelled', async () => {
-    const app = await setUp();
+    const app = await setUpConnections();
     const url = `${await startServer()}/silent`;
     const settings = { ...emptyRequest().settings, timeoutMs: 100 };
     app.open(url, { settings });
@@ -276,7 +196,7 @@ describe('TLS and proxies', () => {
   };
 
   it('refuses a certificate that is not trusted, unless told otherwise', async () => {
-    const app = await setUp();
+    const app = await setUpConnections();
     const url = `${await startSecure()}/echo`;
     app.open(url, {}, { retry: { enabled: true, maxAttempts: 3 } });
     await app.reach('error');
@@ -289,7 +209,7 @@ describe('TLS and proxies', () => {
   });
 
   it('goes through the proxy with a tunnel, also without TLS', async () => {
-    const app = await setUp();
+    const app = await setUpConnections();
     const proxy = await startProxy();
     const { settings } = app.services;
     settings.update({
@@ -312,7 +232,7 @@ describe('TLS and proxies', () => {
 
 describe('the end of a connection', () => {
   it('sends the code and reason of the user', async () => {
-    const app = await setUp();
+    const app = await setUpConnections();
     await app.connect(`${await startServer()}/echo`);
     expect(() => app.manager.close(app.tabId, { code: 1006 })).toThrow('3000 to 4999');
     expect(() => app.manager.close(app.tabId, { reason: 'é'.repeat(100) })).toThrow('123 bytes');
@@ -327,7 +247,7 @@ describe('the end of a connection', () => {
   });
 
   it('shows the code of the server with its meaning', async () => {
-    const app = await setUp();
+    const app = await setUpConnections();
     app.open(`${await startServer()}/close?code=1008&reason=Rules`);
     await app.reach('error');
     expect(app.status()?.failure?.title).toContain('1008');
@@ -335,7 +255,7 @@ describe('the end of a connection', () => {
   });
 
   it('that was not wanted is followed by another try, up to the limit', async () => {
-    const app = await setUp();
+    const app = await setUpConnections();
     app.open(
       `${await startServer()}/drop?after=0`,
       {},
@@ -347,7 +267,7 @@ describe('the end of a connection', () => {
   });
 
   it('connects again once the server is back', async () => {
-    const app = await setUp();
+    const app = await setUpConnections();
     const server = createWebSocketServer();
     const port = await listen(server);
     const sockets: net.Socket[] = [];
@@ -368,7 +288,7 @@ describe('the end of a connection', () => {
   });
 
   it('can be asked for while waiting to try again', async () => {
-    const app = await setUp();
+    const app = await setUpConnections();
     app.open('ws://127.0.0.1:1/', {}, { retry: { enabled: true, maxAttempts: 100 } });
     await app.reach('reconnecting');
     app.manager.close(app.tabId, {});
@@ -379,7 +299,7 @@ describe('the end of a connection', () => {
   });
 
   it('comes when the server sends too much, or stops answering pings', async () => {
-    const app = await setUp();
+    const app = await setUpConnections();
     await app.connect(`${await startServer()}/echo`, {}, { maxMessageMb: 1 });
     await app.send({ format: 'text', text: 'x'.repeat(1_100_000) });
     await app.reach('error');
@@ -396,7 +316,7 @@ describe('the end of a connection', () => {
   });
 
   it('is a clean goodbye when the app quits', async () => {
-    const app = await setUp();
+    const app = await setUpConnections();
     const server = createWebSocketServer();
     await app.connect(`ws://127.0.0.1:${await listen(server)}/echo`);
     await app.manager.stopAll();
@@ -408,7 +328,7 @@ describe('the end of a connection', () => {
 
 describe('the log', () => {
   it('keeps the newest messages, and says how many are gone', async () => {
-    const app = await setUp();
+    const app = await setUpConnections();
     app.services.settings.update({ messageLimit: 100 });
     await app.connect(`${await startServer()}/feed?rate=5000&seconds=1`);
     await until(() => app.received().at(-1)?.preview.includes('"n":5000'), 4_000);
@@ -425,7 +345,7 @@ describe('the log', () => {
   });
 
   it('is searched in full, saved and exported', async () => {
-    const app = await setUp();
+    const app = await setUpConnections();
     await app.connect(`${await startServer()}/echo`);
     const long = `${'x'.repeat(5000)} Needle`;
     await app.send({ format: 'text', text: long });
@@ -447,7 +367,7 @@ describe('the log', () => {
   });
 
   it('is gone with its tab, which also ends the connection', async () => {
-    const app = await setUp();
+    const app = await setUpConnections();
     await app.connect(`${await startServer()}/echo`);
     app.manager.release(app.tabId);
     await until(() => app.history().length === 1);

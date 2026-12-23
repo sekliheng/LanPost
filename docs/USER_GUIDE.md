@@ -56,6 +56,17 @@ Choose **WebSocket** from the **+** beside the tabs, or **New WebSocket request*
 - **Settings tab:** subprotocols, timeout, largest message, ping, and **Reconnect**, which is off at first.
 - **Disconnect** says goodbye with code 1000. The arrow beside it lets you choose a code and reason.
 
+## Socket.IO
+
+Choose **Socket.IO** the same way, and enter the address of the server, such as `http://localhost:3000`. A plain WebSocket request cannot talk to a Socket.IO server.
+
+- **Message:** enter the name of the event. Its arguments can each be text, JSON or binary data. Turn on **Acknowledgement** to see the server's answer; open it and choose **Show the message** to see what it belongs to.
+- **Events:** all events are shown at first. Turn that off to show only those you list.
+- **Auth payload**, under **Auth**: JSON that the server may ask for. If you type values in it, all of it is encrypted. Others you share with only see its structure, and fill in their own.
+- **Settings:** the namespace, handshake path, transports and **Client version**. Version 4 also works with servers of version 3. A server of version 2 needs version 2, and LanPost says so if it notices.
+
+## Open connections
+
 A connection stays open while you use other tabs. In a shared project, others get the request and its saved messages. Each person connects from their own computer, and nobody sees your messages. For files, others only see the name.
 
 The runner, Postman export and **Show as code** are for HTTP requests only.

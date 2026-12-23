@@ -19,6 +19,14 @@ export async function createResolver(
   return new Resolver(await variables.setFor(projectId, environmentId ?? null));
 }
 
+export const missingSecret = (what: string) =>
+  new InputError(
+    'input',
+    `This computer does not have the ${what} for this request.`,
+    'Passwords and tokens are only kept on the computer where they were typed.',
+    [`Enter the ${what} again where this request’s auth is set.`],
+  );
+
 /** Reads a password or token, from its variables or from this computer's encrypted storage. */
 export async function readSecret(
   { text, secretId }: SecretText,
@@ -29,14 +37,7 @@ export async function readSecret(
   let value = resolver.text(text);
   if (secretId !== null) {
     const saved = await localValues.getSecret(secretId, AUTH_FIELD);
-    if (saved === undefined) {
-      throw new InputError(
-        'input',
-        `This computer does not have the ${what} for this request.`,
-        'Passwords and tokens are only kept on the computer where they were typed.',
-        [`Enter the ${what} again where this request’s auth is set.`],
-      );
-    }
+    if (saved === undefined) throw missingSecret(what);
     value = resolver.text(saved);
   }
   resolver.addSecret(value);

@@ -11,7 +11,14 @@ import type {
   RequestData,
   Row,
 } from '../../shared/requests.ts';
-import type { Connection, Payload, SavedMessage } from '../../shared/realtime/request.ts';
+import { hasNoValues, type AuthPayload } from '../../shared/realtime/authPayload.ts';
+import {
+  mapPayloads,
+  type Connection,
+  type Listener,
+  type Payload,
+  type SavedMessage,
+} from '../../shared/realtime/request.ts';
 import type { SharedItem, WireItem } from './protocol.ts';
 
 /**
@@ -87,7 +94,7 @@ const contentOf = (source: RequestContent): RequestContent => ({
 
 const dataOf = (source: RequestData): RequestData => {
   const { description, method, url, params, pathVariables, headers, body, auth } = source;
-  const { connection, messages } = source;
+  const { connection, listeners, messages } = source;
   const { timeoutMs, followRedirects, verifyTls } = source.settings;
   return {
     description,
@@ -104,6 +111,7 @@ const dataOf = (source: RequestData): RequestData => {
     auth: authOf(auth),
     settings: { timeoutMs, followRedirects, verifyTls },
     connection: connectionOf(connection),
+    listeners: listeners.map(listenerOf),
     messages: messages.map(messageOf),
   };
 };
@@ -118,15 +126,39 @@ function connectionOf(connection: Connection): Connection {
       const fields = { subprotocols, maxMessageMb, pingSeconds };
       return { type: 'websocket', ...fields, retry: { enabled, maxAttempts } };
     }
+    case 'socketio': {
+      const { version, namespace, path, transports, allEvents, retry } = connection;
+      const { enabled, maxAttempts } = retry;
+      const authPayload = authPayloadOf(connection.authPayload);
+      const fields = { version, namespace, path, transports, authPayload, allEvents };
+      return { type: 'socketio', ...fields, retry: { enabled, maxAttempts } };
+    }
   }
 }
 
-const messageOf = ({ type, id, name, payload }: SavedMessage): SavedMessage => ({
+/** Its keys and variables. Typed values are left out, even if they were stored by mistake. */
+const authPayloadOf = ({ text, secretId }: AuthPayload): AuthPayload => ({
+  text: hasNoValues(text) ? text : '',
+  secretId,
+});
+
+const listenerOf = ({ type, id, event, enabled }: Listener): Listener => ({
   type,
   id,
-  name,
-  payload: payloadOf(payload),
+  event,
+  enabled,
 });
+
+function messageOf(message: SavedMessage): SavedMessage {
+  const { id, name } = message;
+  if (message.type === 'websocket') {
+    return { type: 'websocket', id, name, payload: payloadOf(message.payload) };
+  }
+  const { event, args, ack } = message;
+  const { enabled, timeoutSeconds } = ack;
+  const fields = { event, args: args.map(payloadOf), ack: { enabled, timeoutSeconds } };
+  return { type: 'socketio', id, name, ...fields };
+}
 
 /** Of a file, only its name. */
 const payloadOf = (payload: Payload): Payload =>
@@ -262,23 +294,24 @@ function replaceIds(own: (id: string) => string) {
     return { ...source, rows: source.rows.map((row) => ({ ...row, file: file(row.file) })) };
   };
   const messages = (source: readonly SavedMessage[]): SavedMessage[] =>
-    source.map((message) => {
-      const { payload } = message;
-      if (payload.format !== 'file') return message;
-      return { ...message, payload: { ...payload, file: file(payload.file) } };
-    });
+    source.map((message) =>
+      mapPayloads(message, (p) => (p.format === 'file' ? { ...p, file: file(p.file) } : p)),
+    );
+  const connection = (source: Connection): Connection =>
+    source.type === 'socketio' ? { ...source, authPayload: secret(source.authPayload) } : source;
   const content = <T extends RequestData>(request: T): T => ({
     ...request,
     auth: auth(request.auth),
     body: body(request.body),
+    connection: connection(request.connection),
     messages: messages(request.messages),
   });
-  return { auth, body, messages, content };
+  return { auth, body, connection, messages, content };
 }
 
 /** Replaces the IDs in a change, and tells `own` about each one. */
 export function replaceEditIds(edit: Edit, own: (id: string) => string): Edit {
-  const { auth, body, messages, content } = replaceIds(own);
+  const { auth, body, connection, messages, content } = replaceIds(own);
   switch (edit.kind) {
     case 'createRequest':
       return { ...edit, content: content(edit.content) };
@@ -292,6 +325,7 @@ export function replaceEditIds(edit: Edit, own: (id: string) => string): Edit {
           ...changes,
           ...(changes.auth && { auth: auth(changes.auth) }),
           ...(changes.body && { body: body(changes.body) }),
+          ...(changes.connection && { connection: connection(changes.connection) }),
           ...(changes.messages && { messages: messages(changes.messages) }),
         },
       };

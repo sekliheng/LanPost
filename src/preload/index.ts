@@ -39,6 +39,7 @@ const api: PreloadApi = {
   openConnection: (input) => invoke('connections:open', input),
   closeConnection: (input) => invoke('connections:close', input),
   sendMessage: (input) => invoke('connections:send', input),
+  chooseEvents: (input) => invoke('connections:listen', input),
   releaseConnection: (input) => invoke('connections:release', input),
   clearMessages: (input) => invoke('connections:clear', input),
   searchMessages: (input) => invoke('connections:search', input),

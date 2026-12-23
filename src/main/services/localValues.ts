@@ -113,6 +113,7 @@ export class LocalValues {
       ['projects', 'auth'],
       ['folders', 'auth'],
       ['requests', 'auth'],
+      ['requests', 'connection'],
       ['examples', 'request'],
       ['history', 'request'],
       ['tabs', 'draft'],

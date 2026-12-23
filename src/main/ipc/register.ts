@@ -99,6 +99,7 @@ export function registerIpc(dependencies: Dependencies): void {
     'connections:open': (input) => connections.open(input),
     'connections:close': ({ tabId, ...how }) => connections.close(tabId, how),
     'connections:send': ({ tabId, message }) => connections.send(tabId, message),
+    'connections:listen': ({ tabId, ...choice }) => connections.listen(tabId, choice),
     'connections:list': () => connections.list(),
     'connections:release': ({ tabId }) => connections.release(tabId),
     'connections:clear': ({ tabId }) => connections.clear(tabId),

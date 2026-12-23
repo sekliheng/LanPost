@@ -52,6 +52,12 @@ export const logEntrySchema = z.object({
   size: z.number().int(),
   /** The start, in one line. The title of a system event. */
   preview: z.string(),
+  /** The event that a message belongs to, for types that have them. */
+  event: z.string().nullable(),
+  /** Short remarks, such as “2 arguments”. */
+  tags: z.array(z.string()),
+  /** The message that this answers. */
+  replyTo: z.number().int().nullable(),
 });
 export type LogEntry = z.infer<typeof logEntrySchema>;
 export type LogKind = LogEntry['kind'];

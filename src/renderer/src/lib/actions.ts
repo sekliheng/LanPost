@@ -19,7 +19,11 @@ import { Report, type ReportEntry } from '../../../shared/transfer/report.ts';
 import type { Secrets } from '../../../shared/transfer/tree.ts';
 import type { Settings } from '../../../shared/settings.ts';
 import {
-  describePayload,
+  describeMessage,
+  emptyOutgoing,
+  outgoingSchema,
+  type Listener,
+  type Outgoing,
   typeLabels,
   type RequestType,
   type SavedMessage,
@@ -819,13 +823,36 @@ export function connect(tabId: string): void {
 export const disconnect = (tabId: string, how: { code?: number; reason?: string } = {}) =>
   attempt(() => unwrap(api.closeConnection({ tabId, ...how })));
 
+/** What the composer of a tab holds. Undefined if the tab has none. */
+function composedIn(tabId: string): Outgoing | undefined {
+  const tab = getTab(tabId);
+  const type = tab?.kind === 'request' ? typeOf(tabContent(tab, requestOf(tab))) : 'http';
+  return type === 'http' ? undefined : composed(tabId, type);
+}
+
 /** Sends a saved message, or what is in the composer of the tab. */
-export function sendMessage(tabId: string, payload = composed(tabId)): void {
+export function sendMessage(tabId: string, message = composedIn(tabId)): void {
+  if (!message) return;
   if (useConnections.getState()[tabId]?.status.phase !== 'connected') {
     notify({ tone: 'info', message: 'Connect first, then send the message.' });
     return;
   }
-  attempt(() => unwrap(api.sendMessage({ tabId, message: { type: 'websocket', payload } })));
+  attempt(() => unwrap(api.sendMessage({ tabId, message: outgoingSchema.parse(message) })));
+}
+
+/** Changes which events are shown, in the request and in its open connection. */
+export function chooseEvents(
+  tabId: string,
+  changes: { allEvents?: boolean; listeners?: Listener[] },
+): void {
+  const tab = getTab(tabId);
+  if (!tab) return;
+  const content = tabContent(tab, requestOf(tab));
+  const { connection } = content;
+  if (connection.type !== 'socketio') return;
+  const { allEvents = connection.allEvents, listeners = content.listeners } = changes;
+  editRequest(tabId, { connection: { ...connection, allEvents }, listeners });
+  if (isOpen(tabId)) attempt(() => unwrap(api.chooseEvents({ tabId, allEvents, listeners })));
 }
 
 const messagesOf = (tabId: string): readonly SavedMessage[] => {
@@ -834,42 +861,44 @@ const messagesOf = (tabId: string): readonly SavedMessage[] => {
 };
 
 /** Adds what is in the composer to the request. It is kept once the request is saved. */
-export const keepMessage = (tabId: string) =>
-  askName(
-    'Save message',
-    'Save',
-    describePayload(composed(tabId)).replace(/\s+/g, ' ').trim().slice(0, 40) || 'Message',
-    (name) => {
-      const id = crypto.randomUUID();
-      const message: SavedMessage = { type: 'websocket', id, name, payload: composed(tabId) };
-      editRequest(tabId, { messages: [...messagesOf(tabId), message] });
-      return Promise.resolve();
-    },
-  );
-
-const changeMessage = (tabId: string, id: string, changes: Partial<SavedMessage>) =>
-  editRequest(tabId, {
-    messages: messagesOf(tabId).map((m) => (m.id === id ? { ...m, ...changes } : m)),
+export function keepMessage(tabId: string): void {
+  const message = composedIn(tabId);
+  if (!message) return;
+  const text = message.type === 'socketio' ? message.event : describeMessage(message);
+  const name = text.replace(/\s+/g, ' ').trim().slice(0, 40) || 'Message';
+  askName('Save message', 'Save', name, (chosen) => {
+    const saved = { ...message, id: crypto.randomUUID(), name: chosen };
+    editRequest(tabId, { messages: [...messagesOf(tabId), saved] });
+    return Promise.resolve();
   });
+}
+
+const changeMessage = (tabId: string, id: string, change: (m: SavedMessage) => SavedMessage) =>
+  editRequest(tabId, { messages: messagesOf(tabId).map((m) => (m.id === id ? change(m) : m)) });
 
 export const renameMessage = (tabId: string, { id, name }: SavedMessage) =>
   askName('Rename message', 'Rename', name, (next) => {
-    changeMessage(tabId, id, { name: next });
+    changeMessage(tabId, id, (message) => ({ ...message, name: next }));
     return Promise.resolve();
   });
-export const replaceMessage = (tabId: string, { id }: SavedMessage) =>
-  changeMessage(tabId, id, { payload: composed(tabId) });
+export function replaceMessage(tabId: string, { id }: SavedMessage): void {
+  const message = composedIn(tabId);
+  if (message) changeMessage(tabId, id, ({ name }) => ({ ...message, id, name }));
+}
 export const deleteMessage = (tabId: string, { id }: SavedMessage) =>
   editRequest(tabId, { messages: messagesOf(tabId).filter((m) => m.id !== id) });
 
 /** Puts a saved message in the composer. Asks before it replaces something typed. */
-export function editMessage(tabId: string, { name, payload }: SavedMessage): void {
-  const typed = describePayload(composed(tabId)).trim();
-  const isKnown = messagesOf(tabId).some((m) => describePayload(m.payload).trim() === typed);
-  const run = () => compose(tabId, payload);
-  if (typed === '' || isKnown || composed(tabId).format === 'file') return run();
+export function editMessage(tabId: string, message: SavedMessage): void {
+  const current = composedIn(tabId);
+  if (!current) return;
+  const isSame = (other: Outgoing) =>
+    JSON.stringify(outgoingSchema.parse(other)) === JSON.stringify(outgoingSchema.parse(current));
+  const isKnown = isSame(emptyOutgoing[current.type]) || messagesOf(tabId).some(isSame);
+  const run = () => compose(tabId, outgoingSchema.parse(message));
+  if (isKnown || describeMessage(current) === '') return run();
   openDialog({
-    ...{ kind: 'confirm', title: `Put “${name}” in the editor?`, confirm: 'Replace', run },
+    ...{ kind: 'confirm', title: `Put “${message.name}” in the editor?`, confirm: 'Replace', run },
     message: 'It replaces the message you have typed, which is not saved.',
   });
 }

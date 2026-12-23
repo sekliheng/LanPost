@@ -2,7 +2,10 @@ import { authLabels, type Auth, type SecretText } from '../../../shared/auth.ts'
 import {
   describePayload,
   formatLabels,
+  socketioVersionLabels,
+  transportLabels,
   type Connection,
+  type SavedMessage,
 } from '../../../shared/realtime/request.ts';
 import type { ContentGroup } from '../../../shared/merge.ts';
 import type { Body, FormRow, RequestContent, Row } from '../../../shared/requests.ts';
@@ -41,14 +44,36 @@ function describeBody(body: Body): string {
 
 function describeConnection(connection: Connection): string {
   if (connection.type === 'http') return '';
-  const { subprotocols, maxMessageMb, pingSeconds, retry } = connection;
+  const { retry } = connection;
+  const reconnect = `Reconnect: ${retry.enabled ? `up to ${retry.maxAttempts} times` : 'no'}`;
+  if (connection.type === 'socketio') {
+    const { version, namespace, path, transports, authPayload, allEvents } = connection;
+    return [
+      `Client: ${socketioVersionLabels[version]}`,
+      `Namespace: ${namespace || 'the path of the URL'}`,
+      `Handshake path: ${path}`,
+      `Transports: ${transportLabels[transports]}`,
+      `Show all events: ${allEvents ? 'yes' : 'no'}`,
+      reconnect,
+      `Auth payload: ${authPayload.text || 'none'}${authPayload.secretId === null ? '' : ' (with secret values)'}`,
+    ].join('\n');
+  }
+  const { subprotocols, maxMessageMb, pingSeconds } = connection;
   return [
     `Subprotocols: ${subprotocols || 'none'}`,
     `Largest message: ${maxMessageMb} MB`,
     `Ping: ${pingSeconds === 0 ? 'off' : `every ${pingSeconds} seconds`}`,
-    `Reconnect: ${retry.enabled ? `up to ${retry.maxAttempts} times` : 'no'}`,
+    reconnect,
   ].join('\n');
 }
+
+const describeMessage = (message: SavedMessage): string =>
+  message.type === 'websocket'
+    ? `${message.name} (${formatLabels[message.payload.format]})\n${describePayload(message.payload)}`
+    : [
+        `${message.name}: ${message.event}${message.ack.enabled ? ` (acknowledged within ${message.ack.timeoutSeconds} s)` : ''}`,
+        ...message.args.map((p) => `(${formatLabels[p.format]}) ${describePayload(p)}`),
+      ].join('\n');
 
 /** One part of a request as text, for comparing two versions. Secrets are never shown. */
 export function describePart(content: RequestContent, part: ContentGroup): string {
@@ -73,11 +98,11 @@ export function describePart(content: RequestContent, part: ContentGroup): strin
     case 'connection':
       return describeConnection(content.connection);
     case 'messages':
-      return content.messages
-        .map(({ name, payload }) => {
-          return `${name} (${formatLabels[payload.format]})\n${describePayload(payload)}`;
-        })
-        .join('\n\n');
+      return content.messages.map(describeMessage).join('\n\n');
+    case 'listeners':
+      return content.listeners
+        .map(({ event, enabled }) => `${enabled ? '' : '(off) '}${event}`)
+        .join('\n');
     case 'settings': {
       const { timeoutMs, followRedirects, verifyTls } = content.settings;
       return [

@@ -47,6 +47,7 @@ export function writeBackup(project: ProjectTree, secrets: Secrets | null, now: 
 function withTypes(items: unknown): unknown {
   const content = (value: unknown) => ({
     connection: emptyConnections.http,
+    listeners: [],
     messages: [],
     ...asFields(value),
   });

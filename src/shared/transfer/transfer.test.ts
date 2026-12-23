@@ -324,16 +324,73 @@ describe('a WebSocket request', () => {
   });
 });
 
+describe('a Socket.IO request', () => {
+  const live = () => {
+    const { tree } = sample();
+    const event = (name: string, text: string) => ({
+      ...{ type: 'socketio' as const, id: crypto.randomUUID(), name, event: name },
+      args: [
+        { format: 'text' as const, text: 'first' },
+        { format: 'json' as const, text },
+      ],
+      ack: { enabled: true, timeoutSeconds: 7 },
+    });
+    const connection = {
+      ...emptyConnections.socketio,
+      ...{ version: 'v2' as const, namespace: '/chat' },
+      authPayload: { text: '{"token": "{{token}}"}', secretId: null },
+    };
+    const listeners = [
+      { type: 'socketio' as const, id: crypto.randomUUID(), event: 'news', enabled: false },
+    ];
+    const content = {
+      ...{ ...emptyRequestData('socketio'), url: 'http://h', connection, listeners },
+      messages: [event('join', '{"hi": 1}'), event('login', '{"password":"hunter22"}')],
+    };
+    const request = { type: 'request' as const, id: crypto.randomUUID(), name: 'Chat', content };
+    const items = [...tree.items, { ...request, scripts: noScripts, examples: [] }];
+    return stripped({ ...tree, items });
+  };
+
+  it('comes back from a backup', () => {
+    const tree = live();
+    const { all } = project(writeBackup(tree, null, new Date()));
+    expect(withoutIds(all.at(-1)?.content)).toEqual(
+      withoutIds([...requestsIn(tree.items)].at(-1)?.request.content),
+    );
+  });
+
+  it('is named as left out of a Postman collection', () => {
+    const report = new Report();
+    expect(writePostman(live(), sample().secrets, report)).not.toContain('/chat');
+    expect(report.entries()).toContainEqual(
+      expect.objectContaining({
+        kind: 'skipped',
+        message: expect.stringContaining('Socket.IO') as string,
+        places: ['Chat'],
+      }),
+    );
+  });
+
+  it('is in the HTML docs with its events and messages, but no secret', () => {
+    const html = writeHtmlDocs(live());
+    for (const part of ['<b>IO</b>', '/chat', 'news', 'Message: join', 'Message: login']) {
+      expect(html).toContain(part);
+    }
+    expect(html).not.toContain('hunter22');
+  });
+});
+
 it('reads a backup from before there were types', () => {
   const { tree } = sample();
   const text = writeBackup(stripped(tree), null, new Date());
   const old = JSON.stringify(
     JSON.parse(text, (key, value: unknown) =>
-      key === 'connection' || key === 'messages' ? undefined : value,
+      ['connection', 'messages', 'listeners'].includes(key) ? undefined : value,
     ),
   );
   expect(text).toContain('"version": 1');
-  expect(old).not.toMatch(/"connection"|"messages"/);
+  expect(old).not.toMatch(/"connection"|"messages"|"listeners"/);
   expect(withoutIds(project(old).project)).toEqual(withoutIds(project(text).project));
 });
 

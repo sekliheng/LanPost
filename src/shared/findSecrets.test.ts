@@ -45,6 +45,19 @@ describe('finding secrets', () => {
     expect(findInRequest({ ...emptyRequest('websocket'), messages })).toEqual(['Message “Login”']);
   });
 
+  it('looks in every argument of an event', () => {
+    const message = {
+      ...{ type: 'socketio' as const, id: crypto.randomUUID(), name: 'Join', event: 'join' },
+      args: [
+        { format: 'text' as const, text: 'hello' },
+        { format: 'json' as const, text: '{"token":"abcd12345"}' },
+      ],
+      ack: { enabled: false, timeoutSeconds: 5 },
+    };
+    const content = { ...emptyRequest('socketio'), messages: [message] };
+    expect(findInRequest(content)).toEqual(['Message “Join”']);
+  });
+
   it('looks in responses, except for cookies, which are not shared', () => {
     expect(findInResponse([['Set-Cookie', 'sid=1234567']], `{"token":"${jwt}"}`)).toEqual([
       'Response body',

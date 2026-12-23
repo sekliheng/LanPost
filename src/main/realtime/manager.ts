@@ -17,24 +17,28 @@ import {
   type MessageDetail,
   type Phase,
 } from '../../shared/realtime/connection.ts';
-import type { ConnectionOf, Outgoing, RequestType } from '../../shared/realtime/request.ts';
+import type { Listener, Outgoing, RequestType } from '../../shared/realtime/request.ts';
+import type { Resolver } from '../../shared/resolveRequest.ts';
 import { badgeOf, typeOf, type RequestContent } from '../../shared/requests.ts';
 import { proxyOrigin, type Network } from '../http/engine.ts';
 import { CancelledError, describeFailure, InputError, TimeoutError } from '../http/errors.ts';
 import { Masker } from '../http/mask.ts';
 import type { OAuthService } from '../http/oauth.ts';
-import { checkProblems, createResolver, prepareRequest } from '../http/prepare.ts';
+import { checkProblems, createResolver, missingSecret, prepareRequest } from '../http/prepare.ts';
 import { AppError } from '../services/errors.ts';
 import type { Services } from '../services/index.ts';
-import type { CloseWith, Ending, Link, LinkEvents, LinkInput } from './adapter.ts';
+import { AUTH_FIELD } from '../services/localValues.ts';
+import type { CloseWith, Ending, Link, LinkEvents, LinkInput, Note } from './adapter.ts';
 import { RefusedError } from './adapter.ts';
-import { MessageLog } from './log.ts';
-import { encodePayload } from './payload.ts';
+import { MessageLog, type Marks } from './log.ts';
+import { fillAuthPayload, readAuthPayload, readyMessage } from './payload.ts';
+import { openSocketIO, writeArguments } from './socketio.ts';
 import { openWebSocket } from './websocket.ts';
 
 type LiveType = Exclude<RequestType, 'http'>;
 const adapters: Record<LiveType, (input: LinkInput) => Promise<Link>> = {
   websocket: openWebSocket,
+  socketio: openSocketIO,
 };
 
 export interface ConnectionTools {
@@ -54,6 +58,7 @@ interface Timing {
 const normal: Timing = { batchMs: 50, retryMs: [1_000, 30_000], stableMs: 10_000 };
 
 type OpenInput = IpcInput<'connections:open'>;
+type EventChoice = Pick<IpcInput<'connections:listen'>, 'allEvents' | 'listeners'>;
 
 /** Holds the open connections of all tabs, one for each. */
 export class ConnectionManager {
@@ -88,6 +93,10 @@ export class ConnectionManager {
       throw new AppError('invalid_input', `The reason can hold up to ${MAX_CLOSE_REASON} bytes.`);
     }
     this.#sessions.get(tabId)?.close(how);
+  }
+
+  listen(tabId: string, choice: EventChoice): Promise<void> {
+    return this.#sessions.get(tabId)?.listen(choice) ?? Promise.resolve();
   }
 
   send(tabId: string, message: Outgoing): Promise<void> {
@@ -240,9 +249,14 @@ class Session {
   async send(message: Outgoing): Promise<void> {
     const { services } = this.#tools;
     if (!this.#link || !this.#input || this.#isClosing) throw notConnected();
+    const { connection } = this.#input.request;
+    if (message.type !== connection.type) {
+      throw new AppError('invalid_input', 'This message is for another type of connection.');
+    }
     const { projectId } = this.#placeOf(this.#input);
     const resolver = await createResolver(services, projectId);
-    const ready = await encodePayload(message.payload, resolver, (id) =>
+    const version = connection.type === 'socketio' ? connection.version : undefined;
+    const ready = await readyMessage(message, version, resolver, (id) =>
       services.localValues.getFilePath(id),
     );
     try {
@@ -255,17 +269,32 @@ class Session {
     // It may have been closed in the meantime.
     const link = this.#link as Link | undefined;
     if (!link) throw notConnected();
-    const shown = ready.isBinary
-      ? ready.data
-      : Buffer.from(new Masker(resolver.secrets).text(ready.data.toString()));
+    const masker = new Masker(resolver.secrets);
+    const { data, isBinary, ...marks } =
+      ready.type === 'websocket'
+        ? { data: ready.data, isBinary: ready.isBinary }
+        : { event: masker.text(ready.event), ...writeArguments(ready.args) };
+    const shown = isBinary ? data : Buffer.from(masker.text(data.toString()));
     // Logged first, because the answer can arrive before the sending is confirmed.
-    this.#addMessage('sent', shown, ready.isBinary);
+    const { seq } = this.#addMessage('sent', shown, isBinary, marks);
     try {
-      await link.send({ type: message.type, ...ready });
+      await link.send(ready, seq);
     } catch (error) {
       this.#event('The last message was not sent.', (error as Error).message, true);
       throw new AppError('internal', `The message was not sent. ${(error as Error).message}`);
     }
+  }
+
+  /** Applies at once, and to the next connection as well. */
+  async listen({ allEvents, listeners }: EventChoice): Promise<void> {
+    const input = this.#input;
+    if (input?.request.connection.type !== 'socketio') return;
+    const connection = { ...input.request.connection, allEvents };
+    this.#input = { ...input, request: { ...input.request, connection, listeners } };
+    const { projectId } = this.#placeOf(input);
+    const resolver = await createResolver(this.#tools.services, projectId);
+    // While a name is being typed, a variable in it may not exist yet.
+    this.#link?.listen?.(allEvents ? null : namesOf(listeners, (text) => resolver.text(text)));
   }
 
   #placeOf({ requestId, projectId }: OpenInput) {
@@ -297,17 +326,37 @@ class Session {
     let waiting: (() => void)[] | undefined = [];
     const later = (work: () => void) => (waiting ? void waiting.push(work) : work());
     const events: LinkEvents = {
-      received: (data, isBinary) => later(() => this.#addMessage('received', data, isBinary)),
+      received: (data, isBinary, marks) =>
+        later(() => void this.#addMessage('received', data, isBinary, marks)),
+      note: ({ title, details = '', isError = false, replyTo }: Note) =>
+        later(() => {
+          const masker = new Masker(secrets);
+          this.#event(masker.text(title), masker.text(details), isError, replyTo);
+        }),
+      info: (info) =>
+        later(() => {
+          this.#status = { ...this.#status, info };
+          this.#flush();
+        }),
       ended: (ending) => later(() => this.#ended(ending, input)),
     };
     try {
       const place = this.#placeOf(input);
       const resolver = await createResolver(services, place.projectId);
       const { connection } = request;
-      const filled = fillConnection(connection, (text) => resolver.text(text));
+      const fill = (text: string) => resolver.text(text);
+      const filled = fillConnection(connection, fill);
+      const listensTo =
+        connection.type === 'socketio' && !connection.allEvents
+          ? namesOf(request.listeners, fill)
+          : null;
       let prepared;
+      let authPayload: object | undefined;
       try {
+        const payload = await this.#authPayloadOf(connection, resolver);
         prepared = await prepareRequest(services, oauth, resolver, request, place, signal);
+        // Only now, when it is known that every variable had a value.
+        authPayload = readAuthPayload(payload, resolver);
       } finally {
         secrets = resolver.secrets;
       }
@@ -315,7 +364,7 @@ class Session {
       url = prepared.request.url;
       const type = typeOf(request) as LiveType;
       const link = await adapters[type]({
-        ...{ credentials: prepared.credentials, signal, events },
+        ...{ credentials: prepared.credentials, signal, events, authPayload, listensTo },
         request: { ...prepared.request, connection: filled },
         network: {
           ...network,
@@ -352,7 +401,8 @@ class Session {
         return;
       }
       const masker = new Masker(secrets);
-      const failure = asLive(masker.failure(describeFailure(cause, { url, timeoutMs, proxy })));
+      const described = masker.failure(describeFailure(cause, { url, timeoutMs, proxy }));
+      const failure = typeOf(request) === 'websocket' ? asLive(described) : described;
       const answer = cause instanceof RefusedError ? masker.text(cause.answer) : '';
       if (!isRetry) this.#addToHistory(input, masker.text(url), startedAt, 0, failure);
       this.#event(
@@ -368,6 +418,20 @@ class Session {
       clearTimeout(timer);
       if (this.#attempt === controller) this.#attempt = undefined;
     }
+  }
+
+  /** With variables filled in. Empty if there is none. */
+  async #authPayloadOf(
+    connection: RequestContent['connection'],
+    resolver: Resolver,
+  ): Promise<string> {
+    if (connection.type !== 'socketio' || connection.version === 'v2') return '';
+    const { text, secretId } = connection.authPayload;
+    if (secretId === null) return fillAuthPayload(text, resolver);
+    const { localValues } = this.#tools.services;
+    const saved = await localValues.getSecret(secretId, AUTH_FIELD);
+    if (saved === undefined) throw missingSecret('auth payload');
+    return fillAuthPayload(saved, resolver);
   }
 
   #ended({ title, details, failure, isFinal }: Ending, input: OpenInput): void {
@@ -416,12 +480,19 @@ class Session {
     for (const resolve of this.#whenIdle.splice(0)) resolve();
   }
 
-  #addMessage(kind: 'sent' | 'received', data: Buffer, isBinary: boolean): void {
-    this.#show(this.log.add(kind, data, isBinary, this.#limit));
+  #addMessage(
+    kind: 'sent' | 'received',
+    data: Buffer,
+    isBinary: boolean,
+    marks: Marks = {},
+  ): LogEntry {
+    const entry = this.log.add(kind, data, isBinary, this.#limit, marks);
+    this.#show(entry);
+    return entry;
   }
 
-  #event(title: string, details = '', isError = false): void {
-    this.#show(this.log.addEvent(title, details, isError, this.#limit));
+  #event(title: string, details = '', isError = false, replyTo?: number): void {
+    this.#show(this.log.addEvent(title, details, isError, this.#limit, replyTo));
   }
 
   #show(entry: LogEntry): void {
@@ -469,12 +540,18 @@ function fillConnection(
   fill: (text: string) => string,
 ): RequestContent['connection'] {
   if (connection.type === 'http') return connection;
-  const websocket: ConnectionOf<'websocket'> = {
-    ...connection,
-    subprotocols: fill(connection.subprotocols),
-  };
-  return websocket;
+  if (connection.type === 'websocket') {
+    return { ...connection, subprotocols: fill(connection.subprotocols) };
+  }
+  const { namespace, path } = connection;
+  return { ...connection, namespace: fill(namespace), path: fill(path) };
 }
+
+const namesOf = (
+  listeners: readonly Listener[],
+  fill: (text: string) => string,
+): ReadonlySet<string> =>
+  new Set(listeners.filter((l) => l.enabled).map(({ event }) => fill(event).trim()));
 
 /** The same advice, with addresses as they are written for this type. */
 function asLive(failure: Failure): Failure {

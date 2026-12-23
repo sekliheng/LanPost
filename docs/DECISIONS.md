@@ -141,3 +141,14 @@ The plan is in `docs/PLAN-REALTIME.md`.
 106. **LAN protocol 4.** An app that does not know the new types is refused and told to update, because it would show them as empty GET requests.
 107. **A backup only says version 2 if it holds a new type**, so all others still open in 0.1.0.
 108. **JSON messages are checked after variables are filled in**, and not sent if they are wrong. Text sends anything.
+
+## WebSocket, Socket.IO and MQTT, phase 2
+
+109. **Socket.IO clients get an HTTP agent of ours.** It opens connections with the same code as for HTTP, keeps cookies during the handshake, and remembers the real error and the server's answer, which the clients do not pass on.
+110. **The client is version 4 at first.** Versions 3 and 2 are no longer maintained and load only when chosen. A moderate finding stays in `parseuri`, so the origin of the address may have 300 characters at most.
+111. **The path of the address is the namespace**, as in Socket.IO itself, unless the settings name one. Naming two different ones is an error.
+112. **Any typed value makes the whole `auth` payload a secret.** It is encrypted in `local_values`; the record, peers and files only get keys and variables.
+113. **A list of events filters what is shown.** The server sends everything anyway. The choice applies at once.
+114. **The app never answers a request for an acknowledgement**, and marks such events with "asks for a reply".
+115. **A refusal by the server is final**, also with **Reconnect** on. So is a server that disconnects the client, as in Socket.IO itself.
+116. **A single empty JSON argument means no data.** With several, an empty one is an error.

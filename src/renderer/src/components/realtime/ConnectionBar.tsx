@@ -40,7 +40,10 @@ export function TabPhase({ tabId }: { tabId: string }) {
   );
 }
 
-const placeholders = { websocket: 'Enter a URL, such as ws://localhost:3000/chat' };
+const placeholders = {
+  websocket: 'Enter a URL, such as ws://localhost:3000/chat',
+  socketio: 'Enter a URL, such as http://localhost:3000',
+};
 
 export function ConnectionBar({
   tabId,
@@ -77,13 +80,26 @@ export function ConnectionBar({
           edit={(changes) => editRequest(tabId, changes)}
         />
       </div>
-      <ConnectButton tabId={tabId} phase={phase} />
+      <ConnectButton tabId={tabId} phase={phase} hasCloseCodes={type === 'websocket'} />
       <SaveButton {...{ tabId, canSave, isCopy }} />
     </form>
   );
 }
 
-function ConnectButton({ tabId, phase }: { tabId: string; phase: Phase }) {
+const waitingLabels: Record<Phase, string> = {
+  ...{ disconnected: 'Connect', error: 'Connect', connected: 'Disconnect' },
+  ...{ connecting: 'Cancel', reconnecting: 'Stop', disconnecting: 'Disconnecting…' },
+};
+
+function ConnectButton({
+  tabId,
+  phase,
+  hasCloseCodes,
+}: {
+  tabId: string;
+  phase: Phase;
+  hasCloseCodes: boolean;
+}) {
   if (!isOpenPhase(phase)) {
     return (
       <Button type="submit" variant="primary" className="h-8 w-28 justify-center">
@@ -91,7 +107,7 @@ function ConnectButton({ tabId, phase }: { tabId: string; phase: Phase }) {
       </Button>
     );
   }
-  if (phase === 'connected') {
+  if (phase === 'connected' && hasCloseCodes) {
     return (
       <div className="flex">
         <Button
@@ -117,7 +133,7 @@ function ConnectButton({ tabId, phase }: { tabId: string; phase: Phase }) {
       disabled={phase === 'disconnecting'}
       onClick={() => disconnect(tabId)}
     >
-      {phase === 'disconnecting' ? 'Disconnecting…' : phase === 'connecting' ? 'Cancel' : 'Stop'}
+      {waitingLabels[phase]}
     </Button>
   );
 }

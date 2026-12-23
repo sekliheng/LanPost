@@ -2,6 +2,7 @@ import type { Auth, SecretText } from '../../shared/auth.ts';
 import { replaceLinks } from '../../shared/documentLinks.ts';
 import type { RecordRef, Variable } from '../../shared/records.ts';
 import type { RequestData } from '../../shared/requests.ts';
+import type { AuthPayload } from '../../shared/realtime/authPayload.ts';
 import { safeContent } from '../../shared/transfer/clean.ts';
 import type {
   ProjectTree,
@@ -69,10 +70,12 @@ export class TransferService {
     const contentOf = (record: RequestData): RequestData => {
       const { description, method, url, params, pathVariables, headers, body, auth, settings } =
         record;
-      const { connection, messages } = record;
+      const { connection, listeners, messages } = record;
+      const id = payloadOf(record)?.secretId;
+      if (id) needed.add(id);
       const content = {
         ...{ description, method, url, params, pathVariables, headers, body, settings },
-        ...{ connection, messages },
+        ...{ connection, listeners, messages },
       };
       return safeContent({ ...content, auth: authOf(auth) }, (id) => id);
     };
@@ -313,6 +316,9 @@ export const scriptsIn = (item: { scripts: Scripts; items?: readonly TreeItem[] 
   item.scripts.test,
   ...(item.items ?? []).flatMap(scriptsIn),
 ];
+
+const payloadOf = ({ connection }: RequestData): AuthPayload | undefined =>
+  connection.type === 'socketio' ? connection.authPayload : undefined;
 
 /** The password or token in auth settings, if that kind has one. */
 export function secretOf(auth: Auth): SecretText | undefined {

@@ -43,7 +43,7 @@ import {
   logEntrySchema,
   messageDetailSchema,
 } from './realtime/connection.ts';
-import { outgoingSchema } from './realtime/request.ts';
+import { listenerSchema, outgoingSchema } from './realtime/request.ts';
 import { settingsSchema } from './settings.ts';
 import { savedTabsSchema } from './tabs.ts';
 import { codeTargetSchema } from './transfer/code.ts';
@@ -226,6 +226,11 @@ export const ipcContract = {
       code: z.number().int().optional(),
       reason: z.string().max(500).optional(),
     }),
+    output: noAnswer,
+  },
+  /** Changes which events an open connection shows. */
+  'connections:listen': {
+    input: byTab.extend({ allEvents: z.boolean(), listeners: z.array(listenerSchema).max(1_000) }),
     output: noAnswer,
   },
   'connections:send': { input: byTab.extend({ message: outgoingSchema }), output: noAnswer },

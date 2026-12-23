@@ -39,6 +39,7 @@ export interface PreloadApi {
   openConnection: Call<'connections:open'>;
   closeConnection: Call<'connections:close'>;
   sendMessage: Call<'connections:send'>;
+  chooseEvents: Call<'connections:listen'>;
   releaseConnection: Call<'connections:release'>;
   clearMessages: Call<'connections:clear'>;
   searchMessages: Call<'connections:search'>;

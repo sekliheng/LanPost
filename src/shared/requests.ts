@@ -4,6 +4,7 @@ import { fileRefSchema, type FileRef } from './fileRef.ts';
 import {
   connectionSchema,
   emptyConnections,
+  listenerSchema,
   savedMessageSchema,
   type RequestType,
 } from './realtime/request.ts';
@@ -85,6 +86,8 @@ export const requestDataSchema = z.object({
   settings: requestSettingsSchema,
   /** Which type of request it is, with the settings only that type has. */
   connection: connectionSchema,
+  /** What it listens to, for types that can choose. */
+  listeners: z.array(listenerSchema),
   /** Saved messages, for types that send more than one. */
   messages: z.array(savedMessageSchema),
 });
@@ -104,7 +107,10 @@ export const requestContentFields = Object.keys(
 export const typeOf = ({ connection }: Pick<RequestData, 'connection'>): RequestType =>
   connection.type;
 
-const badges: Record<Exclude<RequestType, 'http'>, string> = { websocket: 'WS' };
+const badges: Record<Exclude<RequestType, 'http'>, string> = {
+  websocket: 'WS',
+  socketio: 'IO',
+};
 
 /** The short mark in lists: the method, or the type if it has none. */
 export const badgeOf = ({ connection, method }: Pick<RequestData, 'connection' | 'method'>) =>
@@ -121,6 +127,7 @@ export const emptyRequestData = (type: RequestType = 'http'): RequestData => ({
   auth: emptyAuth.inherit,
   settings: defaultRequestSettings,
   connection: emptyConnections[type],
+  listeners: [],
   messages: [],
 });
 

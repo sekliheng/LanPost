@@ -363,13 +363,24 @@ describe('approval', () => {
   it('covers scripts that were imported before scripts could run', () => {
     const folder = temporaryFolder();
     const old = openDatabase(folder, migrations.slice(0, 4));
-    const before = createServices(old, fakeEncryptor);
-    const { id: workspaceId = '' } = before.workspaces.list()[0] ?? {};
-    const { id } = before.library.createProject(workspaceId, 'Imported', before.localActor);
+    // The services of today need the tables of today, so this is written directly.
+    const [workspaceId, id] = [crypto.randomUUID(), crypto.randomUUID()];
+    const fields = 'id, created_at, updated_at, updated_by, revision, position, name';
+    old
+      .prepare(`INSERT INTO workspaces (${fields}) VALUES (?, 1, 1, ?, 1, 1, 'Mine')`)
+      .run(workspaceId, workspaceId);
+    old
+      .prepare(
+        `INSERT INTO projects (${fields}, workspace_id)
+         VALUES (?, 1, 1, ?, 1, 1, 'Imported', ?)`,
+      )
+      .run(id, id, workspaceId);
     old.prepare('UPDATE projects SET test_script = ?').run('console.log(1)');
     // As that version wrote it: without scripts, and without a type.
-    const { testScript, preRequestScript, connection, messages, ...content } = emptyRequest();
-    expect([testScript, preRequestScript, connection.type, messages]).toEqual(['', '', 'http', []]);
+    const { testScript, preRequestScript, ...newer } = emptyRequest();
+    const { connection, messages, listeners, ...content } = newer;
+    expect([testScript, preRequestScript, connection.type]).toEqual(['', '', 'http']);
+    expect([messages, listeners]).toEqual([[], []]);
     old
       .prepare(
         `INSERT INTO history (id, created_at, updated_at, updated_by, revision, workspace_id, method, url, request)

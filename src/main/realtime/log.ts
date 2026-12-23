@@ -11,6 +11,11 @@ export const MAX_LOG_BYTES = 200_000_000;
 /** After this much text, a search lets the app do other work. */
 const SEARCH_STEP = 4_000_000;
 
+/** What an entry can have besides its content. */
+export type Marks = Partial<Pick<LogEntry, 'event' | 'tags' | 'replyTo'>>;
+
+const unmarked = { event: null, tags: [], replyTo: null };
+
 interface Stored {
   entry: LogEntry;
   /** The message, or what there is to say about a system event. */
@@ -47,13 +52,34 @@ export class MessageLog {
     return this.#stored[0]?.entry.seq ?? this.#nextSeq;
   }
 
-  add(kind: Exclude<LogKind, 'system'>, data: Buffer, isBinary: boolean, limit: number): LogEntry {
+  add(
+    kind: Exclude<LogKind, 'system'>,
+    data: Buffer,
+    isBinary: boolean,
+    limit: number,
+    marks: Marks = {},
+  ): LogEntry {
     const preview = previewOf(data, isBinary);
-    return this.#push({ kind, preview, isBinary, isError: false, size: data.length }, data, limit);
+    const fields = { kind, preview, isBinary, isError: false, size: data.length };
+    return this.#push({ ...unmarked, ...marks, ...fields }, data, limit);
   }
 
-  addEvent(title: string, details: string, isError: boolean, limit: number): LogEntry {
-    const fields = { kind: 'system', preview: title, isBinary: false, isError, size: 0 } as const;
+  addEvent(
+    title: string,
+    details: string,
+    isError: boolean,
+    limit: number,
+    replyTo: number | null = null,
+  ): LogEntry {
+    const fields = {
+      ...unmarked,
+      replyTo,
+      kind: 'system',
+      preview: title,
+      isBinary: false,
+      isError,
+      size: 0,
+    } as const;
     return this.#push(fields, Buffer.from(details), limit);
   }
 
@@ -102,6 +128,7 @@ export class MessageLog {
       const shown = entry.preview.toLowerCase();
       const isFound =
         shown.includes(wanted) ||
+        entry.event?.toLowerCase().includes(wanted) === true ||
         (!entry.isBinary && data.toString('utf8').toLowerCase().includes(wanted));
       if (isFound) found.push(entry.seq);
       done += data.length;
@@ -118,13 +145,17 @@ export class MessageLog {
     yield '[';
     let isFirst = true;
     for (const { entry, data } of [...this.#stored]) {
-      const { at, kind, isBinary, isError, preview, size } = entry;
+      const { at, kind, isBinary, isError, preview, size, event, tags, replyTo } = entry;
       const time = new Date(at).toISOString();
       const line =
         kind === 'system'
           ? { time, type: isError ? 'error' : 'event', title: preview, details: String(data) }
           : {
-              ...{ time, type: kind, size, encoding: isBinary ? 'base64' : 'text' },
+              ...{ number: entry.seq, time, type: kind },
+              ...(event !== null && { event }),
+              ...(tags.length > 0 && { notes: tags }),
+              ...(replyTo !== null && { answersNumber: replyTo }),
+              ...{ size, encoding: isBinary ? 'base64' : 'text' },
               data: data.toString(isBinary ? 'base64' : 'utf8'),
             };
       yield `${isFirst ? '' : ','}\n  ${JSON.stringify(line)}`;

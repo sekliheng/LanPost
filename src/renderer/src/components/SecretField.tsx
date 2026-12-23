@@ -69,25 +69,12 @@ export function MaskedInput({
 /** Secrets made here. Others may also be used by a saved request, a copy or the history. */
 const madeHere = new Set<string>();
 
-/** A password or token in auth settings. It can also name a variable, such as {{token}}. */
-export function SecretField({
-  label,
-  value,
-  saved,
-  isReadOnly,
-  onChange,
-}: {
-  label: string;
-  value: SecretText;
-  isReadOnly: boolean;
-  /** The secret in the saved record, which must not change before the user saves. */
-  saved: SecretText | undefined;
-  onChange: (value: SecretText) => void;
-}) {
-  const [known, setKnown] = useState<{ id: string; text: string }>();
-  const { secretId } = value;
-  const text = secretId === null ? value.text : known?.id === secretId ? known.text : undefined;
-
+/**
+ * The text behind a `secretId`. It only comes here from main when it is asked for. `saved` is what
+ * the saved record holds, which must not change before the user saves.
+ */
+export function useSecret(secretId: string | null, saved: { secretId: string | null } | undefined) {
+  const [text, setText] = useState<{ id: string; text: string }>();
   // In someone else's item, the value is kept for the owner's field, not as a change to it.
   const isOwners =
     useItemAccess() !== 'own' &&
@@ -106,33 +93,66 @@ export function SecretField({
     };
   }, [secretId]);
 
-  const change = (next: string) => {
-    if (isOwners) {
-      setKnown({ id: secretId, text: next });
-      setMissing(next === '');
-      attempt(() => unwrap(api.setSecret({ secretId, value: next })));
-      return;
-    }
-    if (next === '') return onChange(emptySecret);
-    if (isOnlyReferences(next)) return onChange({ text: next, secretId: null });
-    const canReplace = secretId !== null && madeHere.has(secretId) && secretId !== saved?.secretId;
-    const id = canReplace ? secretId : crypto.randomUUID();
-    madeHere.add(id);
-    setMissing(false);
-    setKnown({ id, text: next });
-    attempt(() => unwrap(api.setSecret({ secretId: id, value: next })));
-    onChange({ text: '', secretId: id });
+  const store = (id: string, value: string) => {
+    setText({ id, text: value });
+    attempt(() => unwrap(api.setSecret({ secretId: id, value })));
   };
-  const load = async () => {
-    if (secretId === null) return;
-    const found = await unwrap(api.getSecret({ secretId }));
-    if (found === null) throw new Error(`This computer does not have this value. Enter it again.`);
-    setKnown({ id: secretId, text: found });
+  return {
+    known: text !== undefined && text.id === secretId ? text.text : undefined,
+    isMissing,
+    isOwners,
+    load: async () => {
+      if (secretId === null) return;
+      const found = await unwrap(api.getSecret({ secretId }));
+      if (found === null)
+        throw new Error(`This computer does not have this value. Enter it again.`);
+      setText({ id: secretId, text: found });
+    },
+    /** Returns the ID to keep in the record, or undefined if the record stays as it is. */
+    write: (value: string): string | undefined => {
+      if (isOwners) {
+        setMissing(value === '');
+        store(secretId, value);
+        return undefined;
+      }
+      const canReplace =
+        secretId !== null && madeHere.has(secretId) && secretId !== saved?.secretId;
+      const id = canReplace ? secretId : crypto.randomUUID();
+      madeHere.add(id);
+      setMissing(false);
+      store(id, value);
+      return id;
+    },
+  };
+}
+
+/** A password or token in auth settings. It can also name a variable, such as {{token}}. */
+export function SecretField({
+  label,
+  value,
+  saved,
+  isReadOnly,
+  onChange,
+}: {
+  label: string;
+  value: SecretText;
+  isReadOnly: boolean;
+  /** The secret in the saved record. */
+  saved: SecretText | undefined;
+  onChange: (value: SecretText) => void;
+}) {
+  const { secretId } = value;
+  const { known, isMissing, isOwners, load, write } = useSecret(secretId, saved);
+  const change = (next: string) => {
+    if (!isOwners && next === '') return onChange(emptySecret);
+    if (!isOwners && isOnlyReferences(next)) return onChange({ text: next, secretId: null });
+    const id = write(next);
+    if (id !== undefined) onChange({ text: '', secretId: id });
   };
   return (
     <MaskedInput
       label={label}
-      text={text}
+      text={secretId === null ? value.text : known}
       isSaved={secretId !== null && !isMissing}
       placeholder={secretId !== null ? 'Add your own value' : ''}
       readOnly={isReadOnly && !isOwners}

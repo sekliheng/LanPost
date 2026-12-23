@@ -224,6 +224,7 @@ const methodColors: Record<string, string> = {
   PATCH: 'text-patch',
   DELETE: 'text-danger',
   WS: 'text-accent',
+  IO: 'text-put',
 };
 
 /** An address without the part that is almost always the same. */

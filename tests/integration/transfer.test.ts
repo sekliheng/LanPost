@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { generateCode } from '../../src/main/http/code.ts';
 import { createServices } from '../../src/main/services/index.ts';
 import type { Encryptor } from '../../src/main/services/localValues.ts';
+import { emptyConnections } from '../../src/shared/realtime/request.ts';
 import { emptyRequest, newFormRow, newRow } from '../../src/shared/requests.ts';
 import { writeBackup } from '../../src/shared/transfer/backup.ts';
 import { writeHtmlDocs } from '../../src/shared/transfer/htmlDocs.ts';
@@ -159,6 +160,29 @@ it('imports global variables without replacing those in use', async () => {
     ['b', '', true],
   ]);
   expect(await variables.reveal(all[2]?.id ?? '')).toBe('hidden');
+});
+
+it('keeps the auth payload of Socket.IO out of a backup, unless the user asks', async () => {
+  const [a, b] = [computer(), computer()];
+  const project = a.library.createProject(a.workspaceId, 'Chat', a.me);
+  const secretId = crypto.randomUUID();
+  await a.localValues.setSecret(secretId, 'auth', '{"token": "TYPED-PAYLOAD"}');
+  const authPayload = { text: '{"token": ""}', secretId };
+  const connection = { ...emptyConnections.socketio, authPayload };
+  const content = { ...emptyRequest('socketio'), connection };
+  a.library.createRequest({ projectId: project.id, folderId: null }, 'Join', content, a.me);
+
+  const without = await a.transfer.read(project.id, false);
+  expect(writeBackup(without.tree, null, new Date())).not.toContain('TYPED-PAYLOAD');
+  const { tree, secrets } = await a.transfer.read(project.id, true);
+  const found = read(writeBackup(tree, secrets, new Date()));
+  await b.transfer.addProject(b.workspaceId, found.project, found.secrets, b.me);
+  const [restored] = b.library.getAll().requests;
+  if (restored?.connection.type !== 'socketio') throw new Error('Wrong type');
+  const { text, secretId: newId } = restored.connection.authPayload;
+  expect(text).toBe('{"token": ""}');
+  expect(newId).not.toBe(secretId);
+  expect(await b.localValues.getSecret(newId ?? '', 'auth')).toBe('{"token": "TYPED-PAYLOAD"}');
 });
 
 it('keeps scripts when a project is duplicated', async () => {

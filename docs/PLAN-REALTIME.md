@@ -1,6 +1,6 @@
 # WebSocket, Socket.IO and MQTT
 
-Status: approved. **Phase 1 is done.** Phases 2 to 4 have not been started.
+Status: approved. **Phases 1 and 2 are done.** Phases 3 and 4 follow without a stop in between, as you asked.
 
 **Before the change** (commit `3a5577d`, on a Mac): typecheck and lint pass, 300 unit and integration tests pass with 1 skipped (Windows only), and 38 end-to-end tests pass.
 
@@ -93,6 +93,11 @@ renderer ── typed IPC ──> ConnectionManager ──> adapter: websocket |
 - **The timeline has no list library.** Its rows all have the same height, so drawing only those in view takes a few lines, and removed messages do not move what the user is reading.
 - **The handshake timeout and TLS check use the settings that HTTP requests have.**
 
+### Changed while building phase 2
+
+- **The sharing protocol is now version 5**, because phase 1 cannot read Socket.IO requests. Phase 3 raises it again.
+- **Params are sent once per name**, and names that Socket.IO uses itself are refused, because its clients keep params as an object.
+
 ## 4. Libraries
 
 | Library                                                    | Version                   | Use           |
@@ -146,12 +151,12 @@ Each ends with typecheck, lint, all tests, trying the feature in the app, a comm
 
 ### Phase 2: Socket.IO
 
-- [ ] Clients v4, v3 and v2, and a hint when the version looks wrong
-- [ ] Namespace, path, transports, `auth` payload and its secret rules
-- [ ] Sending events with several arguments, and acknowledgements linked to their message
-- [ ] All events by default, plus a list of named events
-- [ ] Socket ID, transport, upgrades, and clear `connect_error` messages
-- [ ] Sharing, secret search and backup for its fields
+- [x] Clients v4, v3 and v2, and a hint when the version looks wrong
+- [x] Namespace, path, transports, `auth` payload and its secret rules
+- [x] Sending events with several arguments, and acknowledgements linked to their message
+- [x] All events by default, plus a list of named events
+- [x] Socket ID, transport, upgrades, and clear `connect_error` messages
+- [x] Sharing, secret search and backup for its fields
 
 ### Phase 3: MQTT
 

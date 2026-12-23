@@ -1,7 +1,11 @@
 import { readFile, stat } from 'node:fs/promises';
-import { MAX_MESSAGE_MB, type Payload } from '../../shared/realtime/request.ts';
+import { MAX_MESSAGE_MB, type Outgoing, type Payload } from '../../shared/realtime/request.ts';
+import type { ConnectionOf } from '../../shared/realtime/request.ts';
 import type { Resolver } from '../../shared/resolveRequest.ts';
+import { InputError } from '../http/errors.ts';
 import { AppError } from '../services/errors.ts';
+import type { ReadyMessage } from './adapter.ts';
+import { isReservedEvent } from './socketio.ts';
 
 /** Turns what the user wrote into bytes, with variables filled in. */
 export async function encodePayload(
@@ -63,4 +67,72 @@ async function readMessageFile(
     'not_found',
     `The file “${file.fileName}” was not found on this computer. Choose it again.`,
   );
+}
+
+type FindFile = (fileId: string) => string | undefined;
+
+/** Fills in a message, and checks that it can be sent. */
+export async function readyMessage(
+  message: Outgoing,
+  version: ConnectionOf<'socketio'>['version'] | undefined,
+  resolver: Resolver,
+  findFile: FindFile,
+): Promise<ReadyMessage> {
+  if (message.type === 'websocket') {
+    return { type: 'websocket', ...(await encodePayload(message.payload, resolver, findFile)) };
+  }
+  const event = resolver.text(message.event).trim();
+  if (event === '') throw wrong('Enter the name of an event.');
+  if (isReservedEvent(event, version ?? 'v4')) {
+    throw wrong(`Socket.IO uses the event “${event}” itself. Choose another name.`);
+  }
+  const args: unknown[] = [];
+  for (const [index, payload] of message.args.entries()) {
+    if (payload.format === 'json' && payload.text.trim() === '') {
+      // Nothing was typed at all, so there is nothing to send with the event.
+      if (message.args.length === 1) break;
+      throw wrong(
+        `Argument ${index + 1} is empty. Fill it in, or remove it to send the event without it.`,
+      );
+    }
+    const { data, isBinary } = await encodePayload(payload, resolver, findFile);
+    const text = () => data.toString('utf8');
+    args.push(
+      isBinary ? data : payload.format === 'json' ? (JSON.parse(text()) as unknown) : text(),
+    );
+  }
+  const { enabled, timeoutSeconds } = message.ack;
+  return { type: 'socketio', event, args, ackMs: enabled ? timeoutSeconds * 1000 : null };
+}
+
+const inJson = (value: string) => JSON.stringify(value).slice(1, -1);
+
+/** Fills in the auth payload. A value inside quotes cannot end them, whatever it holds. */
+export const fillAuthPayload = (text: string, resolver: Resolver): string =>
+  text.replace(/"(?:[^"\\]|\\.)*"|[^"]+|"/g, (part) =>
+    resolver.text(part, part.startsWith('"') ? inJson : undefined),
+  );
+
+/** Reads the auth payload, and remembers its texts as secrets. */
+export function readAuthPayload(text: string, resolver: Resolver): object | undefined {
+  if (text.trim() === '') return undefined;
+  let payload: unknown;
+  try {
+    payload = JSON.parse(text);
+  } catch {
+    // The message of the parser would show a part of the payload.
+    payload = undefined;
+  }
+  if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) {
+    throw new InputError('input', 'The auth payload is not a JSON object.', '', [
+      'Write it as {"token": "…"} in the Auth tab.',
+    ]);
+  }
+  const remember = (value: unknown): void => {
+    // Hiding every short word would make the log unreadable.
+    if (typeof value === 'string' && value.length >= 4) resolver.addSecret(value);
+    else if (typeof value === 'object' && value !== null) Object.values(value).forEach(remember);
+  };
+  remember(payload);
+  return payload;
 }
